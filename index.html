@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; form-action 'none'; base-uri 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <title>Diario di pesca</title>
@@ -86,6 +86,17 @@ fieldset.campo{border:0;min-width:0;margin-top:20px;padding-top:0}
 .azioni{padding:26px 20px 12px;display:grid;gap:10px}
 details{margin-top:22px;border-top:1px solid var(--linea)}
 summary{padding:16px 20px 0;min-height:48px;font-weight:700;color:var(--rosa)}
+/* foto */
+.foto{display:grid;gap:10px}
+.foto img{display:block;width:100%;max-height:340px;object-fit:contain;background:var(--fondo);border-radius:6px;min-height:120px}
+.foto .chips .chip{flex:1;text-align:center}
+.cattura{padding:0 20px;gap:12px}
+.cattura .apre{flex:1;min-width:0;display:flex;gap:14px;align-items:center;min-height:68px;padding:12px 0;background:none;border:0;text-align:left}
+.mini{flex:none;width:64px;height:64px;padding:0;border:0;border-radius:6px;overflow:hidden;background:var(--fondo)}
+.mini img{width:100%;height:100%;object-fit:cover;display:block}
+img[data-foto]:not([src]),img[data-coda]:not([src]){visibility:hidden}
+dialog.grande{width:min(96vw,720px);padding:12px}
+dialog.grande img{display:block;width:100%;max-height:68vh;object-fit:contain;border-radius:4px}
 /* statistiche */
 .numeri{display:grid;grid-template-columns:repeat(3,1fr);padding:20px 20px 4px;gap:14px 10px}
 .numeri b{display:block;font-size:30px;line-height:1.1}
@@ -152,10 +163,10 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const conta = (n, uno, piu) => `${n} ${n === 1 ? uno : piu}`;
 
 /* ---------- collegamento al foglio ---------- */
-async function chiama(azione, dati) {
+async function chiama(azione, dati, attesa = 45000) {
   const rete = () => Object.assign(new Error('Non raggiungo il diario: controlla la rete'), { rete: true });
   if (navigator.onLine === false) throw rete();
-  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 45000);
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), attesa);
   let r;
   try {
     // text/plain evita il controllo preliminare del browser, che Apps Script non sa gestire
@@ -181,6 +192,55 @@ async function aggiorna(silenzioso) {
   }
 }
 
+/* ---------- foto: restano nel telefono (IndexedDB) finché non sono inviate, e per rivederle senza rete ---------- */
+const archivio = (() => {
+  const ram = new Map(); let db;
+  const apri = () => db = db || new Promise((ok, no) => {
+    const r = indexedDB.open('diario-foto', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('foto'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+  const fai = async (modo, fn) => { const t = (await apri()).transaction('foto', modo), q = fn(t.objectStore('foto')); return new Promise((ok, no) => { t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error); }); };
+  return {
+    async metti(k, v) { ram.set(k, v); try { await fai('readwrite', s => s.put(v, k)); return true; } catch (e) { return false; } },
+    async prendi(k) { if (ram.has(k)) return ram.get(k); try { return await fai('readonly', s => s.get(k)); } catch (e) { return undefined; } },
+    async togli(k) { ram.delete(k); try { await fai('readwrite', s => s.delete(k)); } catch (e) {} }
+  };
+})();
+/** Riduce la foto a 1600 px: circa 300 KB, senza i dati nascosti dello scatto (posizione compresa). */
+async function riduci(file) {
+  const img = new Image();
+  const dati = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+  await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(new Error('Questa immagine non si apre')); img.src = dati; });
+  const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', .82);
+}
+async function sorgente(id, coda) {
+  if (coda) return archivio.prendi('coda:' + coda);
+  let f = await archivio.prendi('f:' + id);
+  if (!f) { f = await chiama('foto', { id }); archivio.metti('f:' + id, f); }
+  return f;
+}
+async function caricaFoto() {
+  for (const i of $$('img[data-foto],img[data-coda]')) {
+    if (i.src || !i.isConnected) continue;
+    try { const f = await sorgente(i.dataset.foto, i.dataset.coda); if (/^data:image\//.test(f)) i.src = f; } catch (e) { i.alt = 'Foto non disponibile senza rete'; }
+  }
+}
+const immagine = (c, alt) => c.fotoId ? `<img data-coda="${esc(c.fotoId)}" alt="${esc(alt)}">` : `<img data-foto="${esc(c.foto)}" alt="${esc(alt)}">`;
+/** Manda una voce nuova; se ha una foto la prende dal telefono e la toglie dalla coda solo a cose fatte. */
+async function invia(azione, dati) {
+  const { fotoId, ...d } = dati;
+  if (!fotoId) return chiama(azione, d);
+  const foto = await archivio.prendi('coda:' + fotoId), prima = new Set(S.d.catture.map(c => c.foto));
+  const r = await chiama(azione, foto ? { ...d, foto } : d, 120000);
+  const nuova = r.catture.find(c => c.foto && !prima.has(c.foto) && c.uscita === d.uscita);
+  if (nuova && foto) await archivio.metti('f:' + nuova.foto, foto);
+  archivio.togli('coda:' + fotoId);
+  return r;
+}
+
 /* ---------- coda: ciò che è stato scritto senza rete ---------- */
 function salvaCoda() { memoria.scrivi('coda', S.coda); avvisi(); }
 async function svuotaCoda() {
@@ -190,7 +250,7 @@ async function svuotaCoda() {
     while (S.coda.length) {
       const x = S.coda[0];
       if (x.errore) break;
-      nuoviDati(await chiama(x.azione, x.dati));
+      nuoviDati(await invia(x.azione, x.dati));
       S.coda.shift(); salvaCoda();
       if (x.azione === 'creaUscita') chiama('meteo', { id: idUscita(x.dati) }).then(nuoviDati).catch(() => {});
       if (!S.coda.length) toast('Tutto salvato nel diario');
@@ -240,7 +300,7 @@ function disegna() {
     `<button class="tab" data-az="vai" data-v="diario" ${S.vista !== 'stat' ? 'aria-current="page"' : ''}>${ico('diario')}Diario</button>` +
     `<button class="tab azione" data-az="nuovaCattura">${ico('pesce')}Aggiungi cattura</button>` +
     `<button class="tab" data-az="vai" data-v="stat" ${S.vista === 'stat' ? 'aria-current="page"' : ''}>${ico('stat')}Statistiche</button>`;
-  avvisi();
+  avvisi(); caricaFoto();
 }
 function apri(vista, extra) {
   Object.assign(S, extra || {}, { vista });
@@ -305,7 +365,7 @@ function vistaUscita() {
   return `<div class="barra"><button class="tondo" data-az="vai" data-v="diario" aria-label="Torna al diario">${ico('indietro')}</button><h1>${esc(giorno(u.data, { weekday: 'long', day: 'numeric', month: 'long' }))}</h1></div>
   <section class="mare">${fondali}<div><div class="testa"><div><p>${esc(u.chi)}, ${esc(orario(u))}</p><h1 class="acqua-nome">${esc(u.spot)}</h1></div>${u.luna ? `<div class="luna">${luna(u.illuminata ?? 0, /cresc|Primo|nuova/i.test(u.luna))}${esc(u.luna)}</div>` : ''}</div>${condizioni(u)}</div></section>
   <div class="capo"><h2>${c.length ? 'Catture' : 'Nessuna cattura'}</h2></div>
-  ${c.map(x => `<button class="riga" ${x.attesa ? 'disabled' : `data-az="modCattura" data-r="${x.riga}"`}><span class="t"><b>${esc(x.specie)}</b><br><span class="sotto">${esc([x.ora, x.tecnica, (x.esche || []).join(' e '), x.peso ? num(x.peso, 2) + ' kg' : '', x.lunghezza ? num(x.lunghezza) + ' cm' : '', x.attesa ? 'da inviare' : ''].filter(Boolean).join(', '))}</span></span><span class="n">${x.quanti || 1}</span></button>`).join('')}
+  ${c.map(x => `<div class="riga cattura">${x.foto || x.fotoId ? `<button class="mini" data-az="vediFoto" data-id="${esc(x.foto || '')}" data-coda="${esc(x.fotoId || '')}" data-t="${esc(x.specie)}">${immagine(x, 'Foto: ' + x.specie)}</button>` : ''}<button class="apre" ${x.attesa ? 'disabled' : `data-az="modCattura" data-r="${x.riga}"`}><span class="t"><b>${esc(x.specie)}</b><br><span class="sotto">${esc([x.ora, x.tecnica, (x.esche || []).join(' e '), x.peso ? num(x.peso, 2) + ' kg' : '', x.lunghezza ? num(x.lunghezza) + ' cm' : '', x.attesa ? 'da inviare' : ''].filter(Boolean).join(', '))}</span></span><span class="n">${x.quanti || 1}</span></button></div>`).join('')}
   <div class="azioni"><button class="btn" data-az="nuovaCattura" data-id="${esc(u.id)}">Aggiungi cattura</button>${u.attesa ? '' : '<button class="btn sec" data-az="modUscita">Modifica uscita</button>'}</div>
   ${attr.length || u.acqua || u.note ? `<div class="pad"><dl class="condizioni" style="grid-template-columns:1fr">${attr.map(x => `<div><dt>${x[0]}</dt><dd>${esc(x[1].join(', '))}</dd></div>`).join('')}${u.acqua ? `<div><dt>Acqua</dt><dd>${esc(u.acqua)}</dd></div>` : ''}${u.note ? `<div><dt>Note</dt><dd>${esc(u.note)}</dd></div>` : ''}</dl></div>` : ''}`;
 }
@@ -343,7 +403,12 @@ function formUscita() {
   <div class="campo"><label for="note">Note</label><textarea id="note" rows="3">${esc(u.note)}</textarea></div>
   <div class="azioni"><button class="btn">${m ? 'Salva modifiche' : 'Salva uscita'}</button>${m ? '<button type="button" class="btn via" data-az="delUscita">Elimina uscita</button>' : ''}</div></form>`;
 }
+function riquadroFoto(img) {
+  return img ? `${img}<div class="chips"><button type="button" class="chip" data-az="scegliFoto">Cambia foto</button><button type="button" class="chip" data-az="togliFoto">Togli foto</button></div>`
+    : '<div class="chips"><button type="button" class="chip piu" data-az="scegliFoto">Scatta o scegli una foto</button></div>';
+}
 function formCattura() {
+  S.foto = null; S.togli = false;
   const m = S.mod, l = S.d.liste, u = uscite().find(x => x.id === (m ? m.uscita : S.id));
   const mie = catture(), una = a => a && a.length === 1 ? a[0] : '';
   const c = m || { specie: '', quanti: 1, tecnica: una(u.tecniche), canna: una(u.canne), esche: u.esche && u.esche.length === 1 ? u.esche : [], ora: u.data === oggi() ? adesso() : '', peso: '', lunghezza: '', rilasciato: '', note: '' };
@@ -358,6 +423,7 @@ function formCattura() {
   <div class="due pad" style="padding-top:18px"><div class="campo" style="padding:0"><label for="peso">Peso (kg)</label><input id="peso" inputmode="decimal" value="${esc(c.peso ? num(c.peso, 3) : '')}"></div>
   <div class="campo" style="padding:0"><label for="lunghezza">Lunghezza (cm)</label><input id="lunghezza" inputmode="decimal" value="${esc(c.lunghezza ? num(c.lunghezza) : '')}"></div></div>
   <p class="pad sotto" style="margin-top:6px">Facoltativi. Se sono più pesci, misura il più grosso.</p>
+  ${S.d.conFoto ? campo('Foto', `<div class="foto" id="foto">${riquadroFoto(m && m.foto ? immagine(m, 'Foto della cattura') : '')}</div><input type="file" id="file" accept="image/*" hidden>`) : ''}
   ${campo('Rilasciato', chips('rilasciato', ['Sì', 'No'], [c.rilasciato], false))}
   <details ${m ? 'open' : ''}><summary>Ora, canna e note</summary>
   <div class="campo"><label for="ora">Ora</label><input type="time" id="ora" value="${esc(c.ora)}"></div>
@@ -409,7 +475,7 @@ function stat() {
 }
 
 /* ---------- finestre ---------- */
-function dialogo(html) { const d = $('#dlg'); d.innerHTML = html; if (!d.open) d.showModal(); }
+function dialogo(html) { const d = $('#dlg'); d.className = ''; d.innerHTML = html; if (!d.open) d.showModal(); }
 function conferma(titolo, testo, azione, fn) {
   dialogo(`<h2>${titolo}</h2><p style="margin-top:8px">${testo}</p><div class="azioni"><button class="btn" data-az="ok">${azione}</button><button class="btn sec" data-az="annulla">Annulla</button></div>`);
   S.ok = fn;
@@ -419,7 +485,7 @@ const NOMI = { tecniche: 'Nuova tecnica', canne: 'Nuova canna', specie: 'Nuova s
 /* ---------- salvataggi ---------- */
 async function esegui(bottone, azione, dati, fatto) {
   if (bottone) { bottone.disabled = true; bottone.dataset.t = bottone.textContent; bottone.textContent = 'Salvo…'; }
-  try { nuoviDati(await chiama(azione, dati)); fatto(); return true; }
+  try { nuoviDati(await chiama(azione, dati, dati.foto ? 120000 : undefined)); fatto(); return true; }
   catch (e) { toast(e.rete ? 'Serve la rete per questa modifica' : e.message, true); return false; }
   finally { if (bottone && bottone.isConnected) { bottone.disabled = false; bottone.textContent = bottone.dataset.t; } }
 }
@@ -427,8 +493,8 @@ async function esegui(bottone, azione, dati, fatto) {
 async function crea(bottone, azione, dati, testo, poi) {
   dati.uid = uid();
   if (S.coda.length) { S.coda.push({ azione, dati }); salvaCoda(); poi(); return svuotaCoda(); }
-  bottone.disabled = true; bottone.textContent = 'Salvo…';
-  try { nuoviDati(await chiama(azione, dati)); poi(); toast(testo); return true; }
+  bottone.disabled = true; bottone.textContent = dati.fotoId ? 'Invio la foto…' : 'Salvo…';
+  try { nuoviDati(await invia(azione, dati)); poi(); toast(testo); return true; }
   catch (e) {
     if (e.rete) { S.coda.push({ azione, dati }); salvaCoda(); poi(); toast('Senza rete: la invio appena torna'); }
     else { bottone.disabled = false; bottone.textContent = 'Riprova'; toast(e.message, true); }
@@ -456,13 +522,14 @@ const FORM = {
     if (uscite().some(u => u.id === id)) return toast('Questa uscita c\'è già', true);
     crea(b, 'creaUscita', d, 'Uscita salvata', () => { S.vista = 'diario'; disegna(); window.scrollTo(0, 0); }).then(ok => { if (ok) meteo(); });
   },
-  cattura(f, b) {
+  async cattura(f, b) {
     const v = id => f.querySelector('#' + id).value, m = S.mod;
     const d = { uscita: v('sel'), specie: valori('specie')[0] || '', quanti: Number($('#quanti').textContent), tecnica: valori('tecnica')[0] || '', canna: valori('canna')[0] || '', esche: valori('esche'), peso: v('peso'), lunghezza: v('lunghezza'), ora: v('ora'), rilasciato: valori('rilasciato')[0] || '', note: v('note') };
     if (!d.specie) return toast('Scegli la specie', true);
     for (const k of ['peso', 'lunghezza']) { const n = d[k] === '' ? '' : Number(d[k].replace(',', '.')); if (Number.isNaN(n)) return toast('Controlla ' + (k === 'peso' ? 'il peso' : 'la lunghezza'), true); d[k] = n; }
     const poi = () => { S.id = d.uscita; S.vista = 'uscita'; S.torna = null; disegna(); window.scrollTo(0, 0); };
-    if (m) return esegui(b, 'modificaCattura', { ...d, riga: m.riga, primaUscita: m.uscita, primaSpecie: m.specie }, () => { poi(); toast('Modifiche salvate'); });
+    if (m) return esegui(b, 'modificaCattura', { ...d, riga: m.riga, primaUscita: m.uscita, primaSpecie: m.specie, ...(S.foto ? { foto: S.foto } : S.togli ? { togliFoto: true } : {}) }, () => { poi(); toast('Modifiche salvate'); });
+    if (S.foto) { b.disabled = true; d.fotoId = uid(); if (!await archivio.metti('coda:' + d.fotoId, S.foto)) toast('Tieni aperta l\'app finché la foto non è inviata'); }
     crea(b, 'creaCattura', d, 'Cattura salvata', poi);
   },
   voce(f, b) {
@@ -509,6 +576,22 @@ const AZ = {
     if (!box.dataset.multi) box.querySelectorAll('[aria-pressed]').forEach(x => x.setAttribute('aria-pressed', 'false'));
     b.setAttribute('aria-pressed', String(!su));
   },
+  scegliFoto: () => $('#file').click(),
+  togliFoto: () => { S.foto = null; S.togli = true; $('#file').value = ''; $('#foto').innerHTML = riquadroFoto(''); },
+  vediFoto: async b => {
+    dialogo(`<img data-foto="${b.dataset.id}" data-coda="${b.dataset.coda}" alt="${esc(b.dataset.t)}"><div class="azioni"><button class="btn" data-az="condividiFoto">Condividi</button><button class="btn sec" data-az="annulla">Chiudi</button></div>`);
+    $('#dlg').className = 'grande';
+    const i = $('#dlg img'); if (!b.dataset.coda) delete i.dataset.coda;
+    const mini = b.querySelector('img'); if (mini.src) i.src = mini.src; else caricaFoto();
+  },
+  condividiFoto: async () => {
+    const i = $('#dlg img'); if (!i.src) return toast('La foto non è ancora arrivata', true);
+    try {
+      const byte = Uint8Array.from(atob(i.src.split(',')[1]), x => x.charCodeAt(0)), file = new File([byte], 'cattura.jpg', { type: 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] });
+      else { const a = document.createElement('a'); a.href = i.src; a.download = 'cattura.jpg'; a.click(); }
+    } catch (e) {}
+  },
   piu: () => { const o = $('#quanti'); o.textContent = Math.min(999, Number(o.textContent) + 1); },
   meno: () => { const o = $('#quanti'); o.textContent = Math.max(1, Number(o.textContent) - 1); },
   nuovaVoce: b => dialogo(`<h2>${NOMI[b.dataset.l]}</h2><form data-form="voce" data-l="${b.dataset.l}"><div class="campo"><label for="nv">Nome</label><input id="nv" maxlength="60" required autocomplete="off"><p class="sotto" style="margin-top:6px">Senza virgole: 2.50 m, non 2,50 m.</p></div><div class="azioni"><button class="btn">Aggiungi</button><button type="button" class="btn sec" data-az="annulla">Annulla</button></div></form>`),
@@ -527,10 +610,16 @@ const AZ = {
   },
   installa: async () => { const p = S.installa; S.installa = null; await p.prompt(); disegna(); },
   riprovaCoda: () => svuotaCoda(),
-  scartaCoda: () => conferma('Scartare questa voce?', 'Non è nel diario e andrà persa.', 'Scarta voce', async () => { S.coda.shift(); salvaCoda(); disegna(); svuotaCoda(); })
+  scartaCoda: () => conferma('Scartare questa voce?', 'Non è nel diario e andrà persa.', 'Scarta voce', async () => { const x = S.coda.shift(); if (x.dati.fotoId) archivio.togli('coda:' + x.dati.fotoId); salvaCoda(); disegna(); svuotaCoda(); })
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-az]'); if (b && !b.disabled) AZ[b.dataset.az](b); });
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; FORM[f.dataset.form](f, f.querySelector('.btn:not([type=button])')); });
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'file' || !e.target.files[0]) return;
+  const box = $('#foto');
+  try { box.innerHTML = '<p class="sotto">Preparo la foto…</p>'; S.foto = await riduci(e.target.files[0]); S.togli = false; box.innerHTML = riquadroFoto(`<img src="${S.foto}" alt="Foto scelta">`); }
+  catch (err) { S.foto = null; box.innerHTML = riquadroFoto(''); toast(err.message || 'Foto non leggibile', true); }
+});
 document.addEventListener('change', e => { const k = e.target.dataset.filtro; if (k) { S.f[k] = e.target.value; const y = scrollY; disegna(); scrollTo(0, y); } });
 $('#dlg').addEventListener('cancel', e => { if (!S.chi) e.preventDefault(); });
 addEventListener('online', svuotaCoda);
