@@ -86,6 +86,19 @@ fieldset.campo{border:0;min-width:0;margin-top:20px;padding-top:0}
 .azioni{padding:26px 20px 12px;display:grid;gap:10px}
 details{margin-top:22px;border-top:1px solid var(--linea)}
 summary{padding:16px 20px 0;min-height:48px;font-weight:700;color:var(--rosa)}
+/* termometro */
+.gradi{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px}
+.gradi output{flex:1;text-align:center;font-size:34px;font-weight:700;line-height:1.1}
+.gradi output.no{font-size:18px;font-weight:400;color:var(--tenue)}
+.gradi button{flex:none;width:64px;height:56px;border-radius:6px;border:2px solid var(--inchiostro);background:none;font-size:28px;line-height:1}
+.campo input[type=range].termo{-webkit-appearance:none;appearance:none;display:block;width:100%;min-height:0;height:52px;margin:4px 0 0;padding:0;border:0;background:none;touch-action:pan-y;--c:var(--tenue)}
+.termo::-webkit-slider-runnable-track{height:14px;border-radius:7px;background:linear-gradient(90deg,#2f5fb3,#2b93b8 28%,#3fa67a 50%,#e0b13a 70%,#c9452f)}
+.termo::-moz-range-track{height:14px;border-radius:7px;background:linear-gradient(90deg,#2f5fb3,#2b93b8 28%,#3fa67a 50%,#e0b13a 70%,#c9452f)}
+.termo::-webkit-slider-thumb{-webkit-appearance:none;width:36px;height:36px;margin-top:-11px;border-radius:50%;border:4px solid var(--carta);background:var(--c);box-shadow:0 0 0 2px var(--inchiostro)}
+.termo::-moz-range-thumb{width:28px;height:28px;border-radius:50%;border:4px solid var(--carta);background:var(--c);box-shadow:0 0 0 2px var(--inchiostro)}
+.termo.no::-webkit-slider-runnable-track{opacity:.45}
+.termo.no::-moz-range-track{opacity:.45}
+.scala{display:flex;justify-content:space-between;padding:0 8px;font-size:14px;color:var(--tenue)}
 /* foto */
 .foto{display:grid;gap:10px}
 .provini{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
@@ -318,7 +331,7 @@ function disegna() {
     `<button class="tab" data-az="vai" data-v="diario" ${S.vista !== 'stat' ? 'aria-current="page"' : ''}>${ico('diario')}Diario</button>` +
     `<button class="tab azione" data-az="nuovaCattura">${ico('pesce')}Aggiungi pesce</button>` +
     `<button class="tab" data-az="vai" data-v="stat" ${S.vista === 'stat' ? 'aria-current="page"' : ''}>${ico('stat')}Statistiche</button>`;
-  avvisi(); caricaFoto();
+  avvisi(); caricaFoto(); if ($('#termo')) mostraTemp();
 }
 function apri(vista, extra) {
   Object.assign(S, extra || {}, { vista });
@@ -403,6 +416,23 @@ function perUso(voci, usate) {
 }
 function barraForm(titolo) { return `<div class="barra"><button class="tondo" data-az="chiudi" aria-label="Annulla">${ico('indietro')}</button><h1>${titolo}</h1></div>`; }
 
+/* termometro: parte dall'ultima misura nello stesso spot, ma finché non lo tocchi non salva nulla */
+function tempIniziale(u, mie) {
+  const ha = x => x.temp !== null && x.temp !== undefined && x.temp !== '';
+  if (ha(u)) return u.temp;
+  const t = mie.find(x => ha(x) && x.spot === u.spot) || mie.find(ha);
+  return t ? t.temp : 15;
+}
+function mostraTemp() {
+  const v = $('#temp').value, no = v === '', t = $('#termo'), o = $('#grado'), n = Number(String(v).replace(',', '.'));
+  o.textContent = no ? 'Non misurata' : num(n) + ' °C'; o.className = t.className = no ? 'no' : ''; t.classList.add('termo');
+  t.setAttribute('aria-valuetext', o.textContent);
+  $('#togliTemp').style.visibility = no ? 'hidden' : '';
+  // stessi colori della scala, presi nel punto in cui sta il cursore
+  const s = [[0, 47, 95, 179], [28, 43, 147, 184], [50, 63, 166, 122], [70, 224, 177, 58], [100, 201, 69, 47]], p = Math.max(0, Math.min(100, n / 35 * 100));
+  const k = Math.max(1, s.findIndex(x => x[0] >= p)), a = s[k - 1], b = s[k], q = (p - a[0]) / (b[0] - a[0]);
+  t.style.setProperty('--c', no ? '' : `rgb(${[1, 2, 3].map(i => Math.round(a[i] + (b[i] - a[i]) * q)).join(',')})`);
+}
 function formUscita() {
   const m = S.mod, l = S.d.liste, mie = uscite().filter(u => u.chi === S.chi);
   const u = m || { data: oggi(), dalle: adesso(), alle: '', spot: '', tecniche: [], canne: [], esche: [], acqua: '', temp: '', note: '' };
@@ -417,7 +447,10 @@ function formUscita() {
   ${campo('Canne', chips('canne', perUso(l.canne, mie.map(x => x.canne)), u.canne, true, 'canne'))}
   ${campo('Esche', chips('esche', perUso(l.esche, mie.map(x => x.esche)), u.esche, true, 'esche'))}
   ${campo('Acqua', chips('acqua', l.acqua, [u.acqua], false))}
-  <div class="campo"><label for="temp">Temperatura dell'acqua (°C)</label><input id="temp" inputmode="decimal" value="${esc(u.temp ?? '')}" placeholder="Facoltativa"></div>
+  <div class="campo"><label for="termo">Temperatura dell'acqua</label><input type="hidden" id="temp" value="${esc(u.temp ?? '')}">
+  <div class="gradi"><button type="button" data-az="gradi" data-d="-0.5" aria-label="Mezzo grado in meno">−</button><output id="grado" for="termo"></output><button type="button" data-az="gradi" data-d="0.5" aria-label="Mezzo grado in più">+</button></div>
+  <input type="range" class="termo" id="termo" min="0" max="35" step="0.5" value="${tempIniziale(u, mie)}"><div class="scala" aria-hidden="true"><span>0</span><span>35 °C</span></div>
+  <button type="button" class="link" id="togliTemp" data-az="togliTemp">Non l'ho misurata</button></div>
   <div class="campo"><label for="note">Note</label><textarea id="note" rows="3">${esc(u.note)}</textarea></div>
   <div class="azioni"><button class="btn">${m ? 'Salva modifiche' : 'Salva uscita'}</button>${m ? '<button type="button" class="btn via" data-az="delUscita">Elimina uscita</button>' : ''}</div></form>`;
 }
@@ -631,6 +664,13 @@ const AZ = {
     if (!S.mod) f.querySelector('.azioni .btn').textContent = perso ? 'Salva slamato' : 'Salva cattura';
   },
   ordine: b => { S.f.ordine = b.dataset.o; const y = scrollY; disegna(); scrollTo(0, y); },
+  gradi: b => {
+    const t = $('#termo'), i = $('#temp');
+    // il primo tocco conferma il valore proposto, i successivi lo spostano
+    const n = i.value === '' ? Number(t.value) : Math.max(-2, Math.min(45, Number(i.value.replace(',', '.')) + Number(b.dataset.d)));
+    i.value = n; t.value = n; mostraTemp();
+  },
+  togliTemp: () => { $('#temp').value = ''; mostraTemp(); },
   scattaFoto: () => $('#scatto').click(),
   togliFoto: b => { S.foto.splice(Number(b.dataset.i), 1); mostraFoto(); },
   vediFoto: b => {
@@ -669,6 +709,7 @@ const AZ = {
   scartaCoda: () => conferma('Scartare questa voce?', 'Non è nel diario e andrà persa.', 'Scarta voce', async () => { const x = S.coda.shift(); fotoDi(x.dati).forEach(f => archivio.togli('coda:' + f.coda)); salvaCoda(); disegna(); svuotaCoda(); })
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-az]'); if (b && !b.disabled) AZ[b.dataset.az](b); });
+document.addEventListener('input', e => { if (e.target.id === 'termo') { $('#temp').value = e.target.value; mostraTemp(); } });
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; FORM[f.dataset.form](f, f.querySelector('.btn:not([type=button])')); });
 document.addEventListener('change', async e => {
   if (!['file', 'scatto'].includes(e.target.id) || !e.target.files.length) return;
