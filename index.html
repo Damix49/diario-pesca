@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; form-action 'none'; base-uri 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Diario di pesca</title>
+<meta name="theme-color" content="#cfe4ec" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#1c4252" media="(prefers-color-scheme:dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Diario pesca">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icona-192.png">
+<link rel="apple-touch-icon" href="icona-180.png">
+<style>
+:root{
+  color-scheme:light dark;
+  --carta:#f6fafb; --secca:#cfe4ec; --fondo:#e6f1f5; --inchiostro:#10303c; --tenue:#4a6873;
+  --terra:#f3e2b0; --terra-ink:#4a3a08; --rosa:#a62673; --su-rosa:#fff; --linea:#b4cdd7; --errore:#a3231b;
+}
+@media (prefers-color-scheme:dark){:root{
+  --carta:#0d212b; --secca:#1c4252; --fondo:#143240; --inchiostro:#e4f0f4; --tenue:#9dbac6;
+  --terra:#5c4d1c; --terra-ink:#fbeec4; --rosa:#ec8cc0; --su-rosa:#3a0525; --linea:#2c5262; --errore:#ff9c92;
+}}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+html{background:var(--carta)}
+body{font:17px/1.45 "Avenir Next",Avenir,Roboto,"Segoe UI",system-ui,sans-serif;background:var(--carta);color:var(--inchiostro);
+  padding-bottom:calc(96px + env(safe-area-inset-bottom));overflow-wrap:anywhere}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--rosa);outline-offset:2px}
+[hidden]{display:none!important}
+main{max-width:620px;margin:0 auto}
+h1{font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-.01em}
+h2{font-size:20px;line-height:1.25;font-weight:700}
+.acqua-nome{font-style:italic}
+.tenue{color:var(--tenue)}
+.pad{padding:0 20px}
+/* testata: il mare della carta nautica, con la luna di oggi */
+.mare{position:relative;background:var(--secca);padding:22px 20px 26px;overflow:hidden}
+.mare svg.fondali{position:absolute;inset:0;width:100%;height:100%;opacity:.13}
+.mare>div{position:relative}
+.testa{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+.luna{flex:none;width:84px;text-align:center;font-size:14px;line-height:1.25}
+.luna svg{display:block;width:72px;height:72px;margin:0 auto 6px}
+.condizioni{display:grid;grid-template-columns:repeat(2,1fr);gap:12px 16px;margin-top:18px}
+.condizioni dt{font-size:14px;color:var(--tenue)}
+.condizioni dd{font-weight:600}
+.mare .condizioni dt{color:inherit;opacity:.8}
+/* pulsanti */
+.btn{display:block;width:100%;min-height:56px;padding:12px 20px;border:0;border-radius:6px;background:var(--rosa);color:var(--su-rosa);font-weight:700;font-size:18px}
+.btn.sec{background:none;color:var(--inchiostro);border:2px solid var(--inchiostro)}
+.btn.via{background:none;color:var(--errore);font-weight:600}
+.btn[disabled]{opacity:.5}
+.link{background:none;border:0;padding:12px 0;min-height:48px;color:var(--rosa);font-weight:600;text-align:left}
+/* elenchi */
+.riga{display:flex;width:100%;gap:14px;align-items:center;min-height:68px;padding:12px 20px;background:none;border:0;border-bottom:1px solid var(--linea);text-align:left}
+.riga .g{flex:none;width:46px;text-align:center;line-height:1.1;font-size:14px;color:var(--tenue)}
+.riga .g b{display:block;font-size:24px;color:var(--inchiostro)}
+.riga .t{flex:1;min-width:0}
+.riga .n{flex:none;min-width:40px;text-align:center;font-size:24px;font-weight:700}
+.riga .n.zero{color:var(--tenue);font-weight:400}
+.sotto{font-size:15px;color:var(--tenue)}
+.capo{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:26px 20px 8px}
+/* moduli */
+.barra{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 4px;border-bottom:1px solid var(--linea);position:sticky;top:0;background:var(--carta);z-index:3}
+.barra h1{font-size:21px}
+.tondo{width:48px;height:48px;border:0;background:none;display:grid;place-items:center;flex:none}
+.tondo svg,.tab svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.campo{padding:18px 20px 0}
+fieldset.campo{border:0;min-width:0;margin-top:20px;padding-top:0}
+.campo>label,.campo>legend,legend{display:block;font-weight:700;padding:0;margin-bottom:8px}
+.campo input:not([type=checkbox]),.campo select,.campo textarea{width:100%;min-height:52px;padding:10px 12px;font-size:18px;background:var(--fondo);border:1px solid var(--linea);border-radius:6px}
+.due{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:48px;padding:8px 14px;border:1px solid var(--linea);border-radius:24px;background:var(--fondo);text-align:left}
+.chip[aria-pressed=true]{background:var(--terra);color:var(--terra-ink);border-color:currentColor;font-weight:700}
+.chip.piu{background:none;border-style:dashed;color:var(--rosa);font-weight:600}
+.conta{display:flex;align-items:center;gap:18px}
+.conta button{width:64px;height:56px;border-radius:6px;border:2px solid var(--inchiostro);background:none;font-size:28px;line-height:1}
+.conta output{min-width:48px;text-align:center;font-size:34px;font-weight:700}
+.azioni{padding:26px 20px 12px;display:grid;gap:10px}
+details{margin-top:22px;border-top:1px solid var(--linea)}
+summary{padding:16px 20px 0;min-height:48px;font-weight:700;color:var(--rosa)}
+/* statistiche */
+.numeri{display:grid;grid-template-columns:repeat(3,1fr);padding:20px 20px 4px;gap:14px 10px}
+.numeri b{display:block;font-size:30px;line-height:1.1}
+.numeri span{font-size:14px;color:var(--tenue)}
+.classe{padding:26px 20px 0}
+.classe ol{list-style:none;padding:0;margin-top:6px}
+.classe li{padding:9px 0}
+.classe .v{display:flex;justify-content:space-between;gap:12px;font-weight:600}
+.classe .stanga{height:8px;background:var(--fondo);margin:5px 0 4px}
+.classe .stanga i{display:block;height:100%;background:var(--rosa)}
+.classe li.poche .stanga i{opacity:.4}
+.filtri{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:14px 20px 0}
+.filtri label{font-size:14px;color:var(--tenue)}
+.filtri select{display:block;width:100%;min-height:48px;padding:6px;background:var(--fondo);border:1px solid var(--linea);border-radius:6px;color:var(--inchiostro)}
+/* navigazione */
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--carta);border-top:1px solid var(--linea);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom);z-index:4}
+.tab{flex:1;max-width:206px;min-height:64px;border:0;background:none;display:grid;place-items:center;align-content:center;font-size:14px;color:var(--tenue)}
+.tab[aria-current=page]{color:var(--inchiostro);font-weight:700}
+.tab.azione{color:var(--rosa);font-weight:700}
+.avviso{padding:12px 20px;background:var(--terra);color:var(--terra-ink);display:flex;gap:12px;align-items:center;justify-content:space-between}
+.avviso button{background:none;border:0;text-decoration:underline;font-weight:700;min-height:44px;color:inherit}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(80px + env(safe-area-inset-bottom));max-width:588px;margin:0 auto;padding:14px 18px;border-radius:6px;background:var(--inchiostro);color:var(--carta);font-weight:600;z-index:9}
+#toast.err{background:var(--errore);color:var(--carta)}
+.vuoto{padding:14px 20px 24px}
+.errore{color:var(--errore);font-weight:600;margin-top:12px}
+dialog{border:0;border-radius:8px;padding:22px;width:min(92vw,420px);margin:auto;background:var(--carta);color:var(--inchiostro)}
+dialog::backdrop{background:rgba(8,28,36,.6)}
+dialog .campo{padding:14px 0 0}
+dialog .azioni{padding:20px 0 0}
+</style>
+</head>
+<body>
+<div id="avvisi"></div>
+<main id="vista"></main>
+<nav id="nav" aria-label="Sezioni" hidden></nav>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="dlg"></dialog>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const memoria = {
+  leggi(k, alt) { try { return JSON.parse(localStorage.getItem('diario.' + k)) ?? alt; } catch (e) { return alt; } },
+  scrivi(k, v) { try { localStorage.setItem('diario.' + k, JSON.stringify(v)); } catch (e) {} }
+};
+const idDiario = t => (/\/s\/([\w-]{20,})/.exec(t) || /^#?d?=?([\w-]{20,})$/.exec(t) || [])[1] || '';
+const S = {
+  diario: memoria.leggi('diario', ''),
+  pin: memoria.leggi('pin', ''), chi: memoria.leggi('chi', ''), d: memoria.leggi('dati', null),
+  coda: memoria.leggi('coda', []), vista: 'diario', soloMie: true, f: { chi: null, tipo: '', specie: '' }, occupato: false
+};
+const ICONE = {
+  indietro: '<path d="M15 5l-7 7 7 7"/>', diario: '<path d="M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2z"/><path d="M9 9h6M9 13h6"/>',
+  pesce: '<path d="M3 12c3-5 9-6 13-1l5-4v10l-5-4c-4 5-10 4-13-1z"/><path d="M8 11h.01"/>', stat: '<path d="M4 20h16M7 20v-6M12 20V6M17 20v-9"/>'
+};
+const ico = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONE[n]}</svg>`;
+const num = (n, dec = 1) => n === null || n === undefined ? '' : Number(n).toLocaleString('it-IT', { maximumFractionDigits: dec });
+const due = n => String(n).padStart(2, '0');
+const oggi = () => { const d = new Date(); return `${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())}`; };
+const adesso = () => { const d = new Date(); return `${due(d.getHours())}:${due(d.getMinutes())}`; };
+const giorno = (iso, opz) => new Date(iso + 'T12:00').toLocaleDateString('it-IT', opz);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+const conta = (n, uno, piu) => `${n} ${n === 1 ? uno : piu}`;
+
+/* ---------- collegamento al foglio ---------- */
+async function chiama(azione, dati) {
+  const rete = () => Object.assign(new Error('Non raggiungo il diario: controlla la rete'), { rete: true });
+  if (navigator.onLine === false) throw rete();
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 45000);
+  let r;
+  try {
+    // text/plain evita il controllo preliminare del browser, che Apps Script non sa gestire
+    const risposta = await fetch(`https://script.google.com/macros/s/${S.diario}/exec`, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit', signal: stop.signal,
+      body: JSON.stringify({ pin: S.pin, azione, dati: dati || {} })
+    });
+    r = await risposta.json();
+  } catch (e) { throw rete(); } finally { clearTimeout(t); }
+  if (r && r.ok) return r.dati;
+  throw Object.assign(new Error(r && r.errore || 'Risposta vuota'), { pin: r && r.pin });
+}
+function nuoviDati(d) { S.d = d; memoria.scrivi('dati', d); }
+function toast(testo, errore) {
+  const t = $('#toast'); t.textContent = testo; t.className = errore ? 'err' : ''; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, errore ? 6000 : 2600);
+}
+async function aggiorna(silenzioso) {
+  try { nuoviDati(await chiama('leggi')); if (['diario', 'stat', 'uscita'].includes(S.vista)) disegna(); }
+  catch (e) {
+    if (e.pin) { S.pin = ''; memoria.scrivi('pin', ''); S.vista = 'accesso'; disegna(); $('#msg').textContent = e.message; }
+    else if (!silenzioso) toast(e.rete ? 'Senza rete: vedi gli ultimi dati salvati' : e.message, !e.rete);
+  }
+}
+
+/* ---------- coda: ciò che è stato scritto senza rete ---------- */
+function salvaCoda() { memoria.scrivi('coda', S.coda); avvisi(); }
+async function svuotaCoda() {
+  if (S.occupato || !S.coda.length || !S.pin) return;
+  S.occupato = true;
+  try {
+    while (S.coda.length) {
+      const x = S.coda[0];
+      if (x.errore) break;
+      nuoviDati(await chiama(x.azione, x.dati));
+      S.coda.shift(); salvaCoda();
+      if (x.azione === 'creaUscita') chiama('meteo', { id: idUscita(x.dati) }).then(nuoviDati).catch(() => {});
+      if (!S.coda.length) toast('Tutto salvato nel diario');
+    }
+  } catch (e) { if (!e.rete && S.coda[0]) { S.coda[0].errore = e.message; salvaCoda(); } }
+  S.occupato = false;
+  if (['diario', 'stat', 'uscita'].includes(S.vista)) disegna();
+}
+function avvisi() {
+  const n = S.coda.length, x = S.coda[0];
+  $('#avvisi').innerHTML = !n ? '' : x.errore
+    ? `<div class="avviso"><span>Non salvata: ${esc(x.errore)}</span><button data-az="scartaCoda">Scarta</button></div>`
+    : `<div class="avviso"><span>${conta(n, 'voce da inviare', 'voci da inviare')} quando torna la rete</span><button data-az="riprovaCoda">Invia ora</button></div>`;
+}
+const idUscita = u => { const [a, m, g] = u.data.split('-'); return `${g}/${m}/${a}${u.dalle ? ' ' + u.dalle : ''} · ${u.spot} · ${u.chi}`; };
+
+/** Uscite e catture del foglio, più quelle ancora in coda. */
+function uscite() {
+  const att = S.coda.filter(x => x.azione === 'creaUscita').map(x => ({
+    ...x.dati, id: idUscita(x.dati), attesa: true, tipo: (S.d.liste.spot.find(s => s.nome === x.dati.spot) || {}).tipo,
+    conta: x.dati.data <= oggi(), gruppo: idUscita(x.dati)
+  }));
+  return [...S.d.uscite.filter(u => !att.some(a => a.id === u.id)), ...att]
+    .sort((a, b) => (b.data + (b.dalle || '')).localeCompare(a.data + (a.dalle || '')));
+}
+function catture() { return [...S.d.catture, ...S.coda.filter(x => x.azione === 'creaCattura').map(x => ({ ...x.dati, attesa: true }))]; }
+const cattureDi = id => catture().filter(c => c.uscita === id);
+const pesciDi = id => cattureDi(id).reduce((n, c) => n + (c.quanti || 1), 0);
+
+/* ---------- luna ---------- */
+function luna(perc, cresce, lato = 72) {
+  const r = 32, k = Math.max(0, Math.min(100, perc)) / 100, rx = Math.abs(1 - 2 * k) * r;
+  // metà illuminata a destra se cresce (emisfero nord), l'ellisse disegna il terminatore
+  const via = `M36 4A${r} ${r} 0 0 1 36 68A${rx} ${r} 0 0 ${k > .5 ? 1 : 0} 36 4Z`;
+  return `<svg viewBox="0 0 72 72" width="${lato}" height="${lato}" aria-hidden="true"><circle cx="36" cy="36" r="34" fill="#16323d"/><path d="${via}" fill="#fdf3cf"${cresce ? '' : ' transform="scale(-1 1) translate(-72 0)"'}/></svg>`;
+}
+const fondali = '<svg class="fondali" viewBox="0 0 400 220" preserveAspectRatio="xMidYMid slice" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="M-10 190C60 150 90 205 170 176S300 130 410 168"/><path d="M-10 160C70 118 110 178 190 142S310 96 410 130"/><path d="M-10 126C80 84 130 146 214 104S330 60 410 88" stroke-dasharray="7 5"/><path d="M-10 88C90 46 160 106 240 62S350 20 410 44" stroke-dasharray="2 5"/></svg>';
+
+/* ---------- viste ---------- */
+function disegna() {
+  const v = $('#vista'), viste = { accesso, diario, uscita: vistaUscita, stat, formUscita, formCattura };
+  if (!S.pin || !S.d) S.vista = 'accesso';
+  v.innerHTML = viste[S.vista]();
+  const tab = ['diario', 'stat', 'uscita'].includes(S.vista);
+  $('#nav').hidden = !tab;
+  if (tab) $('#nav').innerHTML =
+    `<button class="tab" data-az="vai" data-v="diario" ${S.vista !== 'stat' ? 'aria-current="page"' : ''}>${ico('diario')}Diario</button>` +
+    `<button class="tab azione" data-az="nuovaCattura">${ico('pesce')}Aggiungi cattura</button>` +
+    `<button class="tab" data-az="vai" data-v="stat" ${S.vista === 'stat' ? 'aria-current="page"' : ''}>${ico('stat')}Statistiche</button>`;
+  avvisi();
+}
+function apri(vista, extra) {
+  Object.assign(S, extra || {}, { vista });
+  disegna(); window.scrollTo(0, 0);
+  if (!S.passo) { S.passo = true; history.pushState({}, ''); }
+}
+function chiudi() { S.vista = S.torna || 'diario'; S.torna = null; disegna(); window.scrollTo(0, 0); }
+
+function accesso() {
+  if (S.pin && !S.d) return `<div class="mare">${fondali}<div><h1>Diario di pesca</h1><p style="margin-top:8px">Apro il diario…</p></div></div>`;
+  return `<div class="mare">${fondali}<div><h1>Diario di pesca</h1><p style="margin-top:8px">Uscite e catture, dritte nel vostro foglio.</p></div></div>
+  <form data-form="accesso">${S.diario && !S.cambiaLink ? '' : `<div class="campo"><label for="link">Link del diario</label><input id="link" inputmode="url" autocomplete="off" autocapitalize="off" value="${esc(S.diario)}" placeholder="https://script.google.com/…" required><p class="tenue" style="margin-top:8px">È il link dell'App web di Apps Script, quello che finisce con /exec.</p></div>`}<div class="campo"><label for="pin">PIN del diario</label>
+  <input id="pin" inputmode="numeric" autocomplete="off" required><p class="tenue" style="margin-top:8px">Lo trovi nel foglio, scheda Liste, colonna «PIN app».</p>
+  <p class="errore" id="msg" role="alert"></p></div><div class="azioni"><button class="btn">Entra</button>${S.diario && !S.cambiaLink ? '<button type="button" class="link" data-az="cambiaLink">Usa un altro link</button>' : ''}</div></form>`;
+}
+function scegliChi() {
+  dialogo(`<h2>Chi sei?</h2><p class="tenue">Questo telefono se lo ricorda.</p><div class="azioni">${S.d.liste.pescatori.map(p =>
+    `<button class="btn sec" data-az="sonoIo" data-n="${esc(p)}">${esc(p)}</button>`).join('')}</div>`);
+}
+function condizioni(u) {
+  const v = [];
+  if (u.vento !== null && u.vento !== undefined) v.push(['Vento', `${num(u.vento, 0)} km/h da ${u.ventoDa}`]);
+  if (u.pressione) v.push(['Pressione', `${num(u.pressione, 0)} hPa, ${(u.tendenza || '').toLowerCase()}`]);
+  if (u.onda !== null && u.onda !== undefined) v.push(['Onda', num(u.onda, 1) + ' m']);
+  if (u.marea) v.push(['Marea', u.marea]);
+  if (u.temp !== null && u.temp !== undefined && u.temp !== '') v.push(['Acqua misurata', num(u.temp) + ' °C']);
+  else if (u.mare) v.push(['Mare', num(u.mare) + ' °C']);
+  if (u.pioggia3 !== null && u.pioggia3 !== undefined) v.push(['Pioggia, 3 giorni prima', num(u.pioggia3, 0) + ' mm']);
+  if (u.alba) v.push(['Alba e tramonto', `${u.alba} e ${u.tramonto}`]);
+  if (u.cielo) v.push(['Cielo', `${u.cielo}${u.aria !== null ? ', ' + num(u.aria, 0) + ' °C' : ''}`]);
+  return v.length ? `<dl class="condizioni">${v.map(x => `<div><dt>${x[0]}</dt><dd>${esc(x[1])}</dd></div>`).join('')}</dl>`
+    : `<p style="margin-top:14px">${esc(u.attesa ? 'Meteo in arrivo quando torna la rete.' : /^(In attesa|Errore|Incompleto)/.test(u.stato || '') ? u.stato : 'Meteo in arrivo…')}</p>`;
+}
+const orario = u => u.dalle ? (u.alle ? `${u.dalle}–${u.alle}` : `dalle ${u.dalle}`) : 'senza orario';
+
+function diario() {
+  const tutte = uscite(), mia = tutte.find(u => u.data === oggi() && u.chi === S.chi), l = S.d.luna;
+  const elenco = tutte.filter(u => (!S.soloMie || u.chi === S.chi));
+  const fase = `<div class="luna">${luna(l.illuminata, l.angolo < 180)}${esc(l.fase)}</div>`;
+  const testa = mia
+    ? `<div class="testa"><div><p>Oggi, ${esc(orario(mia))}</p><h1 class="acqua-nome">${esc(mia.spot)}</h1><p style="margin-top:6px;font-weight:600">${conta(pesciDi(mia.id), 'pesce', 'pesci')}</p></div>${fase}</div>${condizioni(mia)}
+       <div style="margin-top:20px;display:grid;gap:10px"><button class="btn" data-az="nuovaCattura">Aggiungi cattura</button><button class="btn sec" data-az="apriUscita" data-id="${esc(mia.id)}">Apri l'uscita</button></div>`
+    : `<div class="testa"><div><p>${esc(giorno(oggi(), { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h1>Ciao ${esc(S.chi)}, si pesca?</h1></div>${fase}</div>
+       <div style="margin-top:22px"><button class="btn" data-az="nuovaUscita">Inizia un'uscita</button></div>`;
+  return `<section class="mare">${fondali}<div>${testa}</div></section>
+  <div class="capo"><h2>Uscite</h2><button class="link" data-az="nuovaUscita" style="text-align:right">Nuova uscita</button></div>
+  <div class="chips pad" style="padding-bottom:10px"><button class="chip" aria-pressed="${S.soloMie}" data-az="mie" data-m="1">Le mie</button><button class="chip" aria-pressed="${!S.soloMie}" data-az="mie" data-m="">Di tutti</button></div>
+  ${elenco.length ? elenco.slice(0, S.mostra || 30).map(rigaUscita).join('') + (elenco.length > (S.mostra || 30) ? '<div class="pad"><button class="link" data-az="altre">Mostra altre uscite</button></div>' : '')
+    : '<p class="vuoto tenue">Ancora nessuna uscita. Iniziane una e il meteo si compila da solo.</p>'}
+  <div class="pad" style="padding-top:18px"><button class="link" data-az="cambiaChi">Non sei ${esc(S.chi)}? Cambia pescatore</button><br><button class="link" data-az="invita">Invita un pescatore</button>${S.installa ? '<br><button class="link" data-az="installa">Installa l\'app sul telefono</button>' : ''}</div>`;
+}
+function rigaUscita(u) {
+  const n = pesciDi(u.id), futura = u.data > oggi();
+  return `<button class="riga" data-az="apriUscita" data-id="${esc(u.id)}"><span class="g"><b>${Number(u.data.slice(8))}</b>${esc(giorno(u.data, { month: 'short' }))}</span>
+  <span class="t"><span class="acqua-nome" style="font-weight:600">${esc(u.spot)}</span><br><span class="sotto">${S.soloMie ? '' : esc(u.chi) + ', '}${esc(orario(u))}${futura ? ', in programma' : ''}${u.attesa ? ', da inviare' : ''}</span></span>
+  <span class="n ${n ? '' : 'zero'}" aria-label="${conta(n, 'pesce', 'pesci')}">${futura ? '' : n}</span></button>`;
+}
+function vistaUscita() {
+  const u = uscite().find(x => x.id === S.id);
+  if (!u) { S.vista = 'diario'; return diario(); }
+  const c = cattureDi(u.id), attr = [['Tecniche', u.tecniche], ['Canne', u.canne], ['Esche', u.esche]].filter(x => x[1] && x[1].length);
+  return `<div class="barra"><button class="tondo" data-az="vai" data-v="diario" aria-label="Torna al diario">${ico('indietro')}</button><h1>${esc(giorno(u.data, { weekday: 'long', day: 'numeric', month: 'long' }))}</h1></div>
+  <section class="mare">${fondali}<div><div class="testa"><div><p>${esc(u.chi)}, ${esc(orario(u))}</p><h1 class="acqua-nome">${esc(u.spot)}</h1></div>${u.luna ? `<div class="luna">${luna(u.illuminata ?? 0, /cresc|Primo|nuova/i.test(u.luna))}${esc(u.luna)}</div>` : ''}</div>${condizioni(u)}</div></section>
+  <div class="capo"><h2>${c.length ? 'Catture' : 'Nessuna cattura'}</h2></div>
+  ${c.map(x => `<button class="riga" ${x.attesa ? 'disabled' : `data-az="modCattura" data-r="${x.riga}"`}><span class="t"><b>${esc(x.specie)}</b><br><span class="sotto">${esc([x.ora, x.tecnica, (x.esche || []).join(' e '), x.peso ? num(x.peso, 2) + ' kg' : '', x.lunghezza ? num(x.lunghezza) + ' cm' : '', x.attesa ? 'da inviare' : ''].filter(Boolean).join(', '))}</span></span><span class="n">${x.quanti || 1}</span></button>`).join('')}
+  <div class="azioni"><button class="btn" data-az="nuovaCattura" data-id="${esc(u.id)}">Aggiungi cattura</button>${u.attesa ? '' : '<button class="btn sec" data-az="modUscita">Modifica uscita</button>'}</div>
+  ${attr.length || u.acqua || u.note ? `<div class="pad"><dl class="condizioni" style="grid-template-columns:1fr">${attr.map(x => `<div><dt>${x[0]}</dt><dd>${esc(x[1].join(', '))}</dd></div>`).join('')}${u.acqua ? `<div><dt>Acqua</dt><dd>${esc(u.acqua)}</dd></div>` : ''}${u.note ? `<div><dt>Note</dt><dd>${esc(u.note)}</dd></div>` : ''}</dl></div>` : ''}`;
+}
+
+/* ---------- moduli ---------- */
+function chips(nome, voci, scelte, multi, lista) {
+  const extra = (scelte || []).filter(x => x && !voci.includes(x));
+  return `<div class="chips" data-chips="${nome}" data-multi="${multi ? 1 : ''}">${[...voci, ...extra].map(v =>
+    `<button type="button" class="chip" data-az="chip" data-v="${esc(v)}" aria-pressed="${(scelte || []).includes(v)}">${esc(v)}</button>`).join('')}${lista ? `<button type="button" class="chip piu" data-az="${lista === 'spot' ? 'nuovoSpot' : 'nuovaVoce'}" data-l="${lista}">Aggiungi</button>` : ''}</div>`;
+}
+const valori = nome => $$(`[data-chips="${nome}"] [aria-pressed="true"]`).map(b => b.dataset.v);
+const campo = (titolo, dentro) => `<fieldset class="campo"><legend>${titolo}</legend>${dentro}</fieldset>`;
+/** Le voci più usate da chi pesca vengono prima. */
+function perUso(voci, usate) {
+  const n = {}; usate.flat().forEach(x => { n[x] = (n[x] || 0) + 1; });
+  return voci.map((v, i) => [v, i]).sort((a, b) => (n[b[0]] || 0) - (n[a[0]] || 0) || a[1] - b[1]).map(x => x[0]);
+}
+function barraForm(titolo) { return `<div class="barra"><button class="tondo" data-az="chiudi" aria-label="Annulla">${ico('indietro')}</button><h1>${titolo}</h1></div>`; }
+
+function formUscita() {
+  const m = S.mod, l = S.d.liste, mie = uscite().filter(u => u.chi === S.chi);
+  const u = m || { data: oggi(), dalle: adesso(), alle: '', spot: '', tecniche: [], canne: [], esche: [], acqua: '', temp: '', note: '' };
+  const spot = perUso(l.spot.map(s => s.nome), mie.map(x => x.spot));
+  return `${barraForm(m ? 'Modifica uscita' : 'Nuova uscita')}<form data-form="uscita">
+  <div class="campo"><label for="data">Data</label><input type="date" id="data" value="${esc(u.data)}" required></div>
+  <div class="due pad" style="padding-top:18px"><div class="campo" style="padding:0"><label for="dalle">Dalle</label><input type="time" id="dalle" value="${esc(u.dalle)}" required></div>
+  <div class="campo" style="padding:0"><label for="alle">Alle</label><input type="time" id="alle" value="${esc(u.alle)}"></div></div>
+  <p class="pad sotto" style="margin-top:6px">La fine puoi metterla quando torni.</p>
+  ${campo('Spot', chips('spot', spot, [u.spot], false, 'spot'))}
+  ${campo('Tecniche', chips('tecniche', perUso(l.tecniche, mie.map(x => x.tecniche)), u.tecniche, true, 'tecniche'))}
+  ${campo('Canne', chips('canne', perUso(l.canne, mie.map(x => x.canne)), u.canne, true, 'canne'))}
+  ${campo('Esche', chips('esche', perUso(l.esche, mie.map(x => x.esche)), u.esche, true, 'esche'))}
+  ${campo('Acqua', chips('acqua', l.acqua, [u.acqua], false))}
+  <div class="campo"><label for="temp">Temperatura dell'acqua (°C)</label><input id="temp" inputmode="decimal" value="${esc(u.temp ?? '')}" placeholder="Facoltativa"></div>
+  <div class="campo"><label for="note">Note</label><textarea id="note" rows="3">${esc(u.note)}</textarea></div>
+  <div class="azioni"><button class="btn">${m ? 'Salva modifiche' : 'Salva uscita'}</button>${m ? '<button type="button" class="btn via" data-az="delUscita">Elimina uscita</button>' : ''}</div></form>`;
+}
+function formCattura() {
+  const m = S.mod, l = S.d.liste, u = uscite().find(x => x.id === (m ? m.uscita : S.id));
+  const mie = catture(), una = a => a && a.length === 1 ? a[0] : '';
+  const c = m || { specie: '', quanti: 1, tecnica: una(u.tecniche), canna: una(u.canne), esche: u.esche && u.esche.length === 1 ? u.esche : [], ora: u.data === oggi() ? adesso() : '', peso: '', lunghezza: '', rilasciato: '', note: '' };
+  const prima = (sue, tutte) => [...(sue || []), ...tutte.filter(x => !(sue || []).includes(x))];
+  return `${barraForm(m ? 'Modifica cattura' : 'Nuova cattura')}<form data-form="cattura">
+  <div class="campo"><label for="sel">Uscita</label><select id="sel">${uscite().filter(x => x.data <= oggi() && (x.chi === S.chi || x.id === u.id)).slice(0, 60).map(x =>
+    `<option value="${esc(x.id)}" ${x.id === u.id ? 'selected' : ''}>${esc(giorno(x.data, { day: 'numeric', month: 'short' }))}, ${esc(x.dalle || '')} ${esc(x.spot)}${x.chi === S.chi ? '' : ' (' + esc(x.chi) + ')'}</option>`).join('')}</select></div>
+  ${campo('Specie', chips('specie', perUso(l.specie, mie.map(x => x.specie)), [c.specie], false, 'specie'))}
+  <div class="campo"><label>Quanti</label><div class="conta"><button type="button" data-az="meno" aria-label="Uno in meno">−</button><output id="quanti">${c.quanti || 1}</output><button type="button" data-az="piu" aria-label="Uno in più">+</button></div></div>
+  ${campo('Tecnica', chips('tecnica', prima(u.tecniche, l.tecniche), [c.tecnica], false))}
+  ${campo('Esca', chips('esche', prima(u.esche, l.esche), c.esche, true, 'esche'))}
+  <div class="due pad" style="padding-top:18px"><div class="campo" style="padding:0"><label for="peso">Peso (kg)</label><input id="peso" inputmode="decimal" value="${esc(c.peso ? num(c.peso, 3) : '')}"></div>
+  <div class="campo" style="padding:0"><label for="lunghezza">Lunghezza (cm)</label><input id="lunghezza" inputmode="decimal" value="${esc(c.lunghezza ? num(c.lunghezza) : '')}"></div></div>
+  <p class="pad sotto" style="margin-top:6px">Facoltativi. Se sono più pesci, misura il più grosso.</p>
+  ${campo('Rilasciato', chips('rilasciato', ['Sì', 'No'], [c.rilasciato], false))}
+  <details ${m ? 'open' : ''}><summary>Ora, canna e note</summary>
+  <div class="campo"><label for="ora">Ora</label><input type="time" id="ora" value="${esc(c.ora)}"></div>
+  ${campo('Canna', chips('canna', prima(u.canne, l.canne), [c.canna], false))}
+  <div class="campo"><label for="note">Note</label><textarea id="note" rows="2">${esc(c.note)}</textarea></div></details>
+  <div class="azioni"><button class="btn">${m ? 'Salva modifiche' : 'Salva cattura'}</button>${m ? '<button type="button" class="btn via" data-az="delCattura">Elimina cattura</button>' : ''}</div></form>`;
+}
+
+/* ---------- statistiche: stessi criteri del Riepilogo, ma con filtri personali ---------- */
+function calcola() {
+  const f = S.f, chi = f.chi === null ? S.chi : f.chi;
+  const us = uscite().slice().sort((a, b) => (a.riga || 1e6) - (b.riga || 1e6)).filter(u => u.conta && (!chi || u.chi === chi) && (!f.tipo || u.tipo === f.tipo));
+  const per = new Map(us.map(u => [u.id, u]));
+  const cs = catture().filter(c => per.has(c.uscita) && (!f.specie || c.specie === f.specie));
+  const q = c => c.quanti || 1, somma = a => a.reduce((n, c) => n + q(c), 0);
+  const g = new Map(); us.forEach(u => { if (!g.has(u.gruppo)) g.set(u.gruppo, u); });
+  const gc = c => per.get(c.uscita).gruppo;
+  const tot = { uscite: g.size, catture: somma(cs), con: new Set(cs.map(gc)).size };
+  const max = (a, k) => a.reduce((m, c) => Math.max(m, c[k] || 0), 0);
+  function classe(diUscita, diCattura) {
+    const r = new Map(), v = n => { if (!r.has(n)) r.set(n, { nome: n, g: new Set(), c: [] }); return r.get(n); };
+    us.forEach(u => diUscita(u).filter(Boolean).forEach(n => v(n).g.add(u.gruppo)));
+    cs.forEach(c => diCattura(c).filter(Boolean).forEach(n => { const x = v(n); x.c.push(c); x.g.add(gc(c)); }));
+    return [...r.values()].map(x => ({ nome: x.nome, uscite: x.g.size, catture: somma(x.c), resa: somma(x.c) / x.g.size, peso: max(x.c, 'peso') }))
+      .sort((a, b) => b.resa - a.resa || b.uscite - a.uscite);
+  }
+  const cond = k => classe(u => g.get(u.gruppo) === u ? [u[k]] : [], c => [g.get(gc(c))[k]]);
+  const specie = {}; cs.forEach(c => { const s = specie[c.specie] = specie[c.specie] || { nome: c.specie, catture: 0, peso: 0 }; s.catture += q(c); s.peso = Math.max(s.peso, c.peso || 0); });
+  return { tot, peso: max(cs, 'peso'), lung: max(cs, 'lunghezza'), specie: Object.values(specie).sort((a, b) => b.catture - a.catture),
+    tecnica: classe(u => u.tecniche, c => [c.tecnica]), esca: classe(u => u.esche, c => c.esche || []), chi: classe(u => [u.chi], c => [per.get(c.uscita).chi]),
+    spot: classe(u => [u.spot], c => [per.get(c.uscita).spot]), luna: cond('luna'), marea: cond('marea'), vento: cond('ventoDa'), pressione: cond('tendenza') };
+}
+function stat() {
+  const r = calcola(), f = S.f, t = r.tot, chi = f.chi === null ? S.chi : f.chi;
+  const opz = (voci, ora, tutti) => `<option value="">${tutti}</option>` + voci.map(v => `<option ${v === ora ? 'selected' : ''}>${esc(v)}</option>`).join('');
+  const classe = (titolo, righe, it) => {
+    if (!righe.length) return '';
+    const m = Math.max(...righe.map(x => x.resa), .01);
+    return `<section class="classe"><h2>${titolo}</h2><ol>${righe.slice(0, 8).map(x => `<li class="${x.uscite < 3 ? 'poche' : ''}"><div class="v"><span class="${it ? 'acqua-nome' : ''}">${esc(x.nome)}</span><span>${num(x.resa)}</span></div><div class="stanga"><i style="width:${x.resa / m * 100}%"></i></div><div class="sotto">${conta(x.catture, 'pesce', 'pesci')} in ${conta(x.uscite, 'uscita', 'uscite')}${x.peso ? `, il più grosso ${num(x.peso, 2)} kg` : ''}</div></li>`).join('')}</ol></section>`;
+  };
+  return `<div class="pad" style="padding-top:22px"><h1>Statistiche</h1></div>
+  <div class="filtri"><label>Pescatore<select data-filtro="chi">${opz(S.d.liste.pescatori, chi, 'Tutti')}</select></label><label>Spot<select data-filtro="tipo">${opz(['Mare', 'Foce', 'Lago', 'Fiume'], f.tipo, 'Tutti')}</select></label><label>Specie<select data-filtro="specie">${opz(S.d.liste.specie, f.specie, 'Tutte')}</select></label></div>
+  ${!t.uscite ? '<p class="vuoto tenue">Nessuna uscita con questi filtri.</p>' : `
+  <div class="numeri"><div><b>${t.uscite}</b><span>${t.uscite === 1 ? 'uscita' : 'uscite'}</span></div><div><b>${t.catture}</b><span>${t.catture === 1 ? 'pesce' : 'pesci'}</span></div><div><b>${num(t.catture / t.uscite)}</b><span>pesci a uscita</span></div>
+  <div><b>${t.uscite - t.con}</b><span>${f.specie ? 'senza ' + esc(f.specie.toLowerCase()) : 'a vuoto'}</span></div>${r.peso ? `<div><b>${num(r.peso, 2)}</b><span>kg il più pesante</span></div>` : ''}${r.lung ? `<div><b>${num(r.lung)}</b><span>cm il più lungo</span></div>` : ''}</div>
+  <p class="pad sotto" style="padding-top:14px">Le classifiche mostrano i pesci a uscita. Le barre chiare hanno meno di 3 uscite: prendile con cautela.</p>
+  ${classe('Tecniche', r.tecnica)}${classe('Esche', r.esca)}${!f.specie && r.specie.length ? `<section class="classe"><h2>Specie</h2><ol>${r.specie.map(x => `<li><div class="v"><span>${esc(x.nome)}</span><span>${x.catture}</span></div>${x.peso ? `<div class="sotto">Il più grosso ${num(x.peso, 2)} kg</div>` : ''}</li>`).join('')}</ol></section>` : ''}
+  ${classe('Spot', r.spot, true)}${classe('Luna', r.luna)}${classe('Marea', r.marea)}${classe('Vento da', r.vento)}${classe('Pressione', r.pressione)}${chi ? '' : classe('Pescatori', r.chi)}`}`;
+}
+
+/* ---------- finestre ---------- */
+function dialogo(html) { const d = $('#dlg'); d.innerHTML = html; if (!d.open) d.showModal(); }
+function conferma(titolo, testo, azione, fn) {
+  dialogo(`<h2>${titolo}</h2><p style="margin-top:8px">${testo}</p><div class="azioni"><button class="btn" data-az="ok">${azione}</button><button class="btn sec" data-az="annulla">Annulla</button></div>`);
+  S.ok = fn;
+}
+const NOMI = { tecniche: 'Nuova tecnica', canne: 'Nuova canna', specie: 'Nuova specie', esche: 'Nuova esca' };
+
+/* ---------- salvataggi ---------- */
+async function esegui(bottone, azione, dati, fatto) {
+  if (bottone) { bottone.disabled = true; bottone.dataset.t = bottone.textContent; bottone.textContent = 'Salvo…'; }
+  try { nuoviDati(await chiama(azione, dati)); fatto(); return true; }
+  catch (e) { toast(e.rete ? 'Serve la rete per questa modifica' : e.message, true); return false; }
+  finally { if (bottone && bottone.isConnected) { bottone.disabled = false; bottone.textContent = bottone.dataset.t; } }
+}
+/** Le voci nuove vanno in coda e si inviano subito: senza rete restano sul telefono. */
+async function crea(bottone, azione, dati, testo, poi) {
+  dati.uid = uid();
+  if (S.coda.length) { S.coda.push({ azione, dati }); salvaCoda(); poi(); return svuotaCoda(); }
+  bottone.disabled = true; bottone.textContent = 'Salvo…';
+  try { nuoviDati(await chiama(azione, dati)); poi(); toast(testo); return true; }
+  catch (e) {
+    if (e.rete) { S.coda.push({ azione, dati }); salvaCoda(); poi(); toast('Senza rete: la invio appena torna'); }
+    else { bottone.disabled = false; bottone.textContent = 'Riprova'; toast(e.message, true); }
+  }
+}
+const FORM = {
+  async accesso(f, b) {
+    const link = f.querySelector('#link');
+    if (link) {
+      const id = idDiario(link.value.trim());
+      if (!id) { $('#msg').textContent = 'Il link non è giusto: deve iniziare con https://script.google.com e finire con /exec'; return; }
+      S.diario = id;
+    }
+    S.pin = f.querySelector('#pin').value.trim(); b.disabled = true; b.textContent = 'Controllo…';
+    try { nuoviDati(await chiama('leggi')); memoria.scrivi('pin', S.pin); memoria.scrivi('diario', S.diario); S.cambiaLink = false; S.vista = 'diario'; if (!S.d.liste.pescatori.includes(S.chi)) S.chi = ''; disegna(); if (!S.chi) scegliChi(); }
+    catch (e) { S.pin = ''; $('#msg').textContent = e.rete ? 'Non raggiungo il diario. Controlla la rete, il link, e che l\'App web abbia accesso «Chiunque».' : e.message; b.disabled = false; b.textContent = 'Entra'; }
+  },
+  uscita(f, b) {
+    const v = id => f.querySelector('#' + id).value, m = S.mod;
+    const d = { data: v('data'), dalle: v('dalle'), alle: v('alle'), spot: valori('spot')[0] || '', chi: m ? m.chi : S.chi, tecniche: valori('tecniche'), canne: valori('canne'), esche: valori('esche'), acqua: valori('acqua')[0] || '', temp: v('temp'), note: v('note') };
+    if (!d.spot) return toast('Scegli lo spot', true);
+    const id = idUscita(d);
+    const meteo = () => chiama('meteo', { id }).then(x => { nuoviDati(x); if (['diario', 'uscita', 'stat'].includes(S.vista)) disegna(); }).catch(() => {});
+    if (m) return esegui(b, 'modificaUscita', { ...d, id: m.id }, () => { S.id = id; S.vista = 'uscita'; S.torna = null; disegna(); toast('Modifiche salvate'); if (d.data !== m.data || d.dalle !== m.dalle || d.alle !== m.alle || d.spot !== m.spot) meteo(); });
+    if (uscite().some(u => u.id === id)) return toast('Questa uscita c\'è già', true);
+    crea(b, 'creaUscita', d, 'Uscita salvata', () => { S.vista = 'diario'; disegna(); window.scrollTo(0, 0); }).then(ok => { if (ok) meteo(); });
+  },
+  cattura(f, b) {
+    const v = id => f.querySelector('#' + id).value, m = S.mod;
+    const d = { uscita: v('sel'), specie: valori('specie')[0] || '', quanti: Number($('#quanti').textContent), tecnica: valori('tecnica')[0] || '', canna: valori('canna')[0] || '', esche: valori('esche'), peso: v('peso'), lunghezza: v('lunghezza'), ora: v('ora'), rilasciato: valori('rilasciato')[0] || '', note: v('note') };
+    if (!d.specie) return toast('Scegli la specie', true);
+    for (const k of ['peso', 'lunghezza']) { const n = d[k] === '' ? '' : Number(d[k].replace(',', '.')); if (Number.isNaN(n)) return toast('Controlla ' + (k === 'peso' ? 'il peso' : 'la lunghezza'), true); d[k] = n; }
+    const poi = () => { S.id = d.uscita; S.vista = 'uscita'; S.torna = null; disegna(); window.scrollTo(0, 0); };
+    if (m) return esegui(b, 'modificaCattura', { ...d, riga: m.riga, primaUscita: m.uscita, primaSpecie: m.specie }, () => { poi(); toast('Modifiche salvate'); });
+    crea(b, 'creaCattura', d, 'Cattura salvata', poi);
+  },
+  voce(f, b) {
+    const lista = f.dataset.l, nome = f.querySelector('input').value.trim();
+    esegui(b, 'nuovaVoce', { lista, nome }, () => { $('#dlg').close(); aggiungiChip(lista, nome); });
+  },
+  spot(f, b) {
+    const v = id => f.querySelector('#' + id).value.replace(',', '.'), nome = f.querySelector('#sn').value.trim();
+    esegui(b, 'nuovoSpot', { nome, tipo: f.querySelector('#st').value, lat: v('la'), lon: v('lo') }, () => { $('#dlg').close(); aggiungiChip('spot', nome); });
+  }
+};
+function aggiungiChip(lista, nome) {
+  const box = $(`[data-chips="${lista}"]`); if (!box) return;
+  if (!box.dataset.multi) box.querySelectorAll('[aria-pressed]').forEach(x => x.setAttribute('aria-pressed', 'false'));
+  const c = document.createElement('button');
+  Object.assign(c, { type: 'button', className: 'chip', textContent: nome }); c.dataset.az = 'chip'; c.dataset.v = nome; c.setAttribute('aria-pressed', 'true');
+  box.insertBefore(c, box.querySelector('.piu'));
+}
+
+/* ---------- azioni ---------- */
+const AZ = {
+  vai: b => { S.torna = null; if (b.dataset.v === S.vista) return window.scrollTo(0, 0); apri(b.dataset.v); },
+  chiudi: () => chiudi(),
+  mie: b => { S.soloMie = !!b.dataset.m; const y = scrollY; disegna(); scrollTo(0, y); },
+  altre: () => { S.mostra = (S.mostra || 30) + 30; const y = scrollY; disegna(); scrollTo(0, y); },
+  cambiaChi: () => scegliChi(),
+  sonoIo: b => { S.chi = b.dataset.n; memoria.scrivi('chi', S.chi); $('#dlg').close(); disegna(); },
+  apriUscita: b => apri('uscita', { id: b.dataset.id }),
+  nuovaUscita: () => { if (!S.chi) return scegliChi(); apri('formUscita', { mod: null, torna: S.vista }); },
+  modUscita: () => apri('formUscita', { mod: uscite().find(u => u.id === S.id), torna: 'uscita' }),
+  nuovaCattura: b => {
+    if (!S.chi) return scegliChi();
+    const mie = uscite().filter(u => u.chi === S.chi && u.data <= oggi());
+    const id = b.dataset.id || (S.vista === 'uscita' ? S.id : mie[0] && mie[0].id);
+    if (!id) { toast('Prima inizia un\'uscita'); return AZ.nuovaUscita(); }
+    apri('formCattura', { mod: null, id, torna: S.vista });
+  },
+  modCattura: b => apri('formCattura', { mod: S.d.catture.find(c => c.riga === Number(b.dataset.r)), torna: 'uscita' }),
+  delUscita: b => conferma('Eliminare l\'uscita?', 'Sparisce anche dal foglio.', 'Elimina uscita', x => esegui(x, 'eliminaUscita', { id: S.mod.id }, () => { S.torna = null; S.vista = 'diario'; disegna(); toast('Uscita eliminata'); })),
+  delCattura: () => conferma('Eliminare la cattura?', 'Sparisce anche dal foglio.', 'Elimina cattura', x => esegui(x, 'eliminaCattura', { riga: S.mod.riga, primaUscita: S.mod.uscita, primaSpecie: S.mod.specie }, () => { S.vista = 'uscita'; S.torna = null; disegna(); toast('Cattura eliminata'); })),
+  ok: async b => { await S.ok(b); $('#dlg').close(); }, annulla: () => $('#dlg').close(),
+  chip: b => {
+    const box = b.parentElement, su = b.getAttribute('aria-pressed') === 'true';
+    if (!box.dataset.multi) box.querySelectorAll('[aria-pressed]').forEach(x => x.setAttribute('aria-pressed', 'false'));
+    b.setAttribute('aria-pressed', String(!su));
+  },
+  piu: () => { const o = $('#quanti'); o.textContent = Math.min(999, Number(o.textContent) + 1); },
+  meno: () => { const o = $('#quanti'); o.textContent = Math.max(1, Number(o.textContent) - 1); },
+  nuovaVoce: b => dialogo(`<h2>${NOMI[b.dataset.l]}</h2><form data-form="voce" data-l="${b.dataset.l}"><div class="campo"><label for="nv">Nome</label><input id="nv" maxlength="60" required autocomplete="off"><p class="sotto" style="margin-top:6px">Senza virgole: 2.50 m, non 2,50 m.</p></div><div class="azioni"><button class="btn">Aggiungi</button><button type="button" class="btn sec" data-az="annulla">Annulla</button></div></form>`),
+  nuovoSpot: () => dialogo(`<h2>Nuovo spot</h2><form data-form="spot"><div class="campo"><label for="sn">Nome</label><input id="sn" maxlength="60" required autocomplete="off"></div><div class="campo"><label for="st">Tipo</label><select id="st"><option>Mare</option><option>Foce</option><option>Lago</option><option>Fiume</option></select></div><div class="due" style="padding-top:14px"><div class="campo" style="padding:0"><label for="la">Latitudine</label><input id="la" inputmode="text" required></div><div class="campo" style="padding:0"><label for="lo">Longitudine</label><input id="lo" inputmode="text" required></div></div><button type="button" class="link" data-az="gps">Usa la mia posizione</button><div class="azioni" style="padding-top:8px"><button class="btn">Aggiungi spot</button><button type="button" class="btn sec" data-az="annulla">Annulla</button></div></form>`),
+  gps: b => {
+    const no = () => { b.textContent = 'Posizione non disponibile: copia le coordinate da Maps'; };
+    if (!navigator.geolocation) return no();
+    b.textContent = 'Cerco la posizione…';
+    navigator.geolocation.getCurrentPosition(p => { $('#la').value = p.coords.latitude.toFixed(4); $('#lo').value = p.coords.longitude.toFixed(4); b.textContent = 'Posizione inserita'; }, no, { enableHighAccuracy: true, timeout: 12000 });
+  },
+  cambiaLink: () => { S.cambiaLink = true; disegna(); },
+  invita: async () => {
+    const url = location.origin + location.pathname + '#d=' + S.diario;
+    const testo = 'Diario di pesca: apri il link e scrivi il PIN che ti mando a parte.';
+    try { if (navigator.share) await navigator.share({ title: 'Diario di pesca', text: testo, url }); else { await navigator.clipboard.writeText(url); toast('Link copiato'); } } catch (e) {}
+  },
+  installa: async () => { const p = S.installa; S.installa = null; await p.prompt(); disegna(); },
+  riprovaCoda: () => svuotaCoda(),
+  scartaCoda: () => conferma('Scartare questa voce?', 'Non è nel diario e andrà persa.', 'Scarta voce', async () => { S.coda.shift(); salvaCoda(); disegna(); svuotaCoda(); })
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-az]'); if (b && !b.disabled) AZ[b.dataset.az](b); });
+document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; FORM[f.dataset.form](f, f.querySelector('.btn:not([type=button])')); });
+document.addEventListener('change', e => { const k = e.target.dataset.filtro; if (k) { S.f[k] = e.target.value; const y = scrollY; disegna(); scrollTo(0, y); } });
+$('#dlg').addEventListener('cancel', e => { if (!S.chi) e.preventDefault(); });
+addEventListener('online', svuotaCoda);
+setInterval(svuotaCoda, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.pin && S.vista === 'diario') aggiorna(true); });
+/* tasto Indietro del telefono: chiude la finestra o torna alla schermata precedente */
+addEventListener('popstate', () => {
+  S.passo = false;
+  if ($('#dlg').open && S.chi) $('#dlg').close(); else if (S.vista !== 'diario' && S.vista !== 'accesso') chiudi();
+  if (S.vista !== 'diario' && S.vista !== 'accesso') { S.passo = true; history.pushState({}, ''); }
+});
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installa = e; if (S.vista === 'diario') disegna(); });
+addEventListener('appinstalled', () => { S.installa = null; toast('App installata'); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+/* link d'invito: vale solo se questo telefono non ha già un diario */
+if (location.hash.startsWith('#d=')) {
+  if (!S.diario) S.diario = idDiario(location.hash);
+  history.replaceState({}, '', location.pathname);
+}
+
+disegna();
+if (S.pin) aggiorna().then(() => { svuotaCoda(); if (S.d && S.pin && !S.chi) scegliChi(); });
+</script>
+</body>
+</html>
