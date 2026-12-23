@@ -104,6 +104,10 @@ dialog.grande{width:min(96vw,720px);padding:12px}
 dialog.grande .scorri{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px}
 dialog.grande img{display:block;flex:0 0 100%;width:100%;height:62vh;object-fit:contain;scroll-snap-align:center;scroll-snap-stop:always}
 dialog.grande p{text-align:center;padding-top:10px}
+form[data-esito=slamato] .solo-preso,form:not([data-esito=slamato]) .chip[data-v="Non visto"]{display:none}
+.esito{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.esito .chip{min-height:56px;text-align:center;font-size:18px;border-radius:6px}
+.riga .n.perso{font-weight:400;color:var(--tenue)}
 /* statistiche */
 .numeri{display:grid;grid-template-columns:repeat(3,1fr);padding:20px 20px 4px;gap:14px 10px}
 .numeri b{display:block;font-size:30px;line-height:1.1}
@@ -289,7 +293,10 @@ function uscite() {
 }
 function catture() { return [...S.d.catture, ...S.coda.filter(x => x.azione === 'creaCattura').map(x => ({ ...x.dati, attesa: true }))]; }
 const cattureDi = id => catture().filter(c => c.uscita === id);
-const pesciDi = id => cattureDi(id).reduce((n, c) => n + (c.quanti || 1), 0);
+const sommaDi = (id, slamati) => cattureDi(id).reduce((n, c) => n + (!!c.slamato === slamati ? c.quanti || 1 : 0), 0);
+const pesciDi = id => sommaDi(id, false), slamatiDi = id => sommaDi(id, true);
+/** "2 pesci", oppure "2 presi, 3 slamati" se qualcuno si è liberato. */
+const bilancio = id => { const p = pesciDi(id), s = slamatiDi(id); return s ? `${conta(p, 'preso', 'presi')}, ${conta(s, 'slamato', 'slamati')}` : conta(p, 'pesce', 'pesci'); };
 
 /* ---------- luna ---------- */
 function luna(perc, cresce, lato = 72) {
@@ -309,7 +316,7 @@ function disegna() {
   $('#nav').hidden = !tab;
   if (tab) $('#nav').innerHTML =
     `<button class="tab" data-az="vai" data-v="diario" ${S.vista !== 'stat' ? 'aria-current="page"' : ''}>${ico('diario')}Diario</button>` +
-    `<button class="tab azione" data-az="nuovaCattura">${ico('pesce')}Aggiungi cattura</button>` +
+    `<button class="tab azione" data-az="nuovaCattura">${ico('pesce')}Aggiungi pesce</button>` +
     `<button class="tab" data-az="vai" data-v="stat" ${S.vista === 'stat' ? 'aria-current="page"' : ''}>${ico('stat')}Statistiche</button>`;
   avvisi(); caricaFoto();
 }
@@ -352,8 +359,8 @@ function diario() {
   const elenco = tutte.filter(u => (!S.soloMie || u.chi === S.chi));
   const fase = `<div class="luna">${luna(l.illuminata, l.angolo < 180)}${esc(l.fase)}</div>`;
   const testa = mia
-    ? `<div class="testa"><div><p>Oggi, ${esc(orario(mia))}</p><h1 class="acqua-nome">${esc(mia.spot)}</h1><p style="margin-top:6px;font-weight:600">${conta(pesciDi(mia.id), 'pesce', 'pesci')}</p></div>${fase}</div>${condizioni(mia)}
-       <div style="margin-top:20px;display:grid;gap:10px"><button class="btn" data-az="nuovaCattura">Aggiungi cattura</button><button class="btn sec" data-az="apriUscita" data-id="${esc(mia.id)}">Apri l'uscita</button></div>`
+    ? `<div class="testa"><div><p>Oggi, ${esc(orario(mia))}</p><h1 class="acqua-nome">${esc(mia.spot)}</h1><p style="margin-top:6px;font-weight:600">${bilancio(mia.id)}</p></div>${fase}</div>${condizioni(mia)}
+       <div style="margin-top:20px;display:grid;gap:10px"><button class="btn" data-az="nuovaCattura">Aggiungi pesce</button><button class="btn sec" data-az="apriUscita" data-id="${esc(mia.id)}">Apri l'uscita</button></div>`
     : `<div class="testa"><div><p>${esc(giorno(oggi(), { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h1>Ciao ${esc(S.chi)}, si pesca?</h1></div>${fase}</div>
        <div style="margin-top:22px"><button class="btn" data-az="nuovaUscita">Inizia un'uscita</button></div>`;
   return `<section class="mare">${fondali}<div>${testa}</div></section>
@@ -366,7 +373,7 @@ function diario() {
 function rigaUscita(u) {
   const n = pesciDi(u.id), futura = u.data > oggi();
   return `<button class="riga" data-az="apriUscita" data-id="${esc(u.id)}"><span class="g"><b>${Number(u.data.slice(8))}</b>${esc(giorno(u.data, { month: 'short' }))}</span>
-  <span class="t"><span class="acqua-nome" style="font-weight:600">${esc(u.spot)}</span><br><span class="sotto">${S.soloMie ? '' : esc(u.chi) + ', '}${esc(orario(u))}${futura ? ', in programma' : ''}${u.attesa ? ', da inviare' : ''}</span></span>
+  <span class="t"><span class="acqua-nome" style="font-weight:600">${esc(u.spot)}</span><br><span class="sotto">${S.soloMie ? '' : esc(u.chi) + ', '}${esc(orario(u))}${futura ? ', in programma' : ''}${slamatiDi(u.id) ? ', ' + conta(slamatiDi(u.id), 'slamato', 'slamati') : ''}${u.attesa ? ', da inviare' : ''}</span></span>
   <span class="n ${n ? '' : 'zero'}" aria-label="${conta(n, 'pesce', 'pesci')}">${futura ? '' : n}</span></button>`;
 }
 function vistaUscita() {
@@ -375,9 +382,9 @@ function vistaUscita() {
   const c = cattureDi(u.id), attr = [['Tecniche', u.tecniche], ['Canne', u.canne], ['Esche', u.esche]].filter(x => x[1] && x[1].length);
   return `<div class="barra"><button class="tondo" data-az="vai" data-v="diario" aria-label="Torna al diario">${ico('indietro')}</button><h1>${esc(giorno(u.data, { weekday: 'long', day: 'numeric', month: 'long' }))}</h1></div>
   <section class="mare">${fondali}<div><div class="testa"><div><p>${esc(u.chi)}, ${esc(orario(u))}</p><h1 class="acqua-nome">${esc(u.spot)}</h1></div>${u.luna ? `<div class="luna">${luna(u.illuminata ?? 0, /cresc|Primo|nuova/i.test(u.luna))}${esc(u.luna)}</div>` : ''}</div>${condizioni(u)}</div></section>
-  <div class="capo"><h2>${c.length ? 'Catture' : 'Nessuna cattura'}</h2></div>
-  ${c.map(x => `<div class="riga cattura">${fotoDi(x).length ? `<button class="mini" data-az="vediFoto" data-f="${esc(JSON.stringify(fotoDi(x)))}" data-t="${esc(x.specie)}">${immagine(fotoDi(x)[0], 'Foto: ' + x.specie)}${fotoDi(x).length > 1 ? `<span>${fotoDi(x).length}</span>` : ''}</button>` : ''}<button class="apre" ${x.attesa ? 'disabled' : `data-az="modCattura" data-r="${x.riga}"`}><span class="t"><b>${esc(x.specie)}</b><br><span class="sotto">${esc([x.ora, x.tecnica, (x.esche || []).join(' e '), x.peso ? num(x.peso, 2) + ' kg' : '', x.lunghezza ? num(x.lunghezza) + ' cm' : '', x.attesa ? 'da inviare' : ''].filter(Boolean).join(', '))}</span></span><span class="n">${x.quanti || 1}</span></button></div>`).join('')}
-  <div class="azioni"><button class="btn" data-az="nuovaCattura" data-id="${esc(u.id)}">Aggiungi cattura</button>${u.attesa ? '' : '<button class="btn sec" data-az="modUscita">Modifica uscita</button>'}</div>
+  <div class="capo"><h2>${c.length ? 'Pesci' : 'Ancora nessun pesce'}</h2></div>
+  ${c.map(x => `<div class="riga cattura">${fotoDi(x).length ? `<button class="mini" data-az="vediFoto" data-f="${esc(JSON.stringify(fotoDi(x)))}" data-t="${esc(x.specie)}">${immagine(fotoDi(x)[0], 'Foto: ' + x.specie)}${fotoDi(x).length > 1 ? `<span>${fotoDi(x).length}</span>` : ''}</button>` : ''}<button class="apre" ${x.attesa ? 'disabled' : `data-az="modCattura" data-r="${x.riga}"`}><span class="t"><b>${esc(x.specie)}</b>${x.slamato ? ' slamato' : ''}<br><span class="sotto">${esc([x.ora, x.tecnica, (x.esche || []).join(' e '), x.peso ? num(x.peso, 2) + ' kg' : '', x.lunghezza ? num(x.lunghezza) + ' cm' : '', x.attesa ? 'da inviare' : ''].filter(Boolean).join(', '))}</span></span><span class="n ${x.slamato ? 'perso' : ''}">${x.quanti || 1}</span></button></div>`).join('')}
+  <div class="azioni"><button class="btn" data-az="nuovaCattura" data-id="${esc(u.id)}">Aggiungi pesce</button>${u.attesa ? '' : '<button class="btn sec" data-az="modUscita">Modifica uscita</button>'}</div>
   ${attr.length || u.acqua || u.note ? `<div class="pad"><dl class="condizioni" style="grid-template-columns:1fr">${attr.map(x => `<div><dt>${x[0]}</dt><dd>${esc(x[1].join(', '))}</dd></div>`).join('')}${u.acqua ? `<div><dt>Acqua</dt><dd>${esc(u.acqua)}</dd></div>` : ''}${u.note ? `<div><dt>Note</dt><dd>${esc(u.note)}</dd></div>` : ''}</dl></div>` : ''}`;
 }
 
@@ -427,23 +434,26 @@ function formCattura() {
   const mie = catture(), una = a => a && a.length === 1 ? a[0] : '';
   const c = m || { specie: '', quanti: 1, tecnica: una(u.tecniche), canna: una(u.canne), esche: u.esche && u.esche.length === 1 ? u.esche : [], ora: u.data === oggi() ? adesso() : '', peso: '', lunghezza: '', rilasciato: '', note: '' };
   const prima = (sue, tutte) => [...(sue || []), ...tutte.filter(x => !(sue || []).includes(x))];
-  return `${barraForm(m ? 'Modifica cattura' : 'Nuova cattura')}<form data-form="cattura">
+  return `${barraForm(m ? 'Modifica pesce' : 'Nuovo pesce')}<form data-form="cattura" data-esito="${c.slamato ? 'slamato' : 'preso'}">
+  ${S.d.conSlamati ? `<div class="campo"><div class="esito" role="group" aria-label="Com'è andata"><button type="button" class="chip" data-az="esito" data-e="preso" aria-pressed="${!c.slamato}">Preso</button><button type="button" class="chip" data-az="esito" data-e="slamato" aria-pressed="${!!c.slamato}">Slamato</button></div></div>` : ''}
   <div class="campo"><label for="sel">Uscita</label><select id="sel">${uscite().filter(x => x.data <= oggi() && (x.chi === S.chi || x.id === u.id)).slice(0, 60).map(x =>
     `<option value="${esc(x.id)}" ${x.id === u.id ? 'selected' : ''}>${esc(giorno(x.data, { day: 'numeric', month: 'short' }))}, ${esc(x.dalle || '')} ${esc(x.spot)}${x.chi === S.chi ? '' : ' (' + esc(x.chi) + ')'}</option>`).join('')}</select></div>
-  ${campo('Specie', chips('specie', perUso(l.specie, mie.map(x => x.specie)), [c.specie], false, 'specie'))}
+  ${campo('Specie', chips('specie', [...(S.d.conSlamati ? ['Non visto'] : []), ...perUso(l.specie.filter(x => x !== 'Non visto'), mie.map(x => x.specie))], [c.specie], false, 'specie'))}
   <div class="campo"><label>Quanti</label><div class="conta"><button type="button" data-az="meno" aria-label="Uno in meno">−</button><output id="quanti">${c.quanti || 1}</output><button type="button" data-az="piu" aria-label="Uno in più">+</button></div></div>
   ${campo('Tecnica', chips('tecnica', prima(u.tecniche, l.tecniche), [c.tecnica], false))}
   ${campo('Esca', chips('esche', prima(u.esche, l.esche), c.esche, true, 'esche'))}
+  <div class="solo-preso">
   <div class="due pad" style="padding-top:18px"><div class="campo" style="padding:0"><label for="peso">Peso (kg)</label><input id="peso" inputmode="decimal" value="${esc(c.peso ? num(c.peso, 3) : '')}"></div>
   <div class="campo" style="padding:0"><label for="lunghezza">Lunghezza (cm)</label><input id="lunghezza" inputmode="decimal" value="${esc(c.lunghezza ? num(c.lunghezza) : '')}"></div></div>
   <p class="pad sotto" style="margin-top:6px">Facoltativi. Se sono più pesci, misura il più grosso.</p>
   ${S.d.conFoto ? campo('Foto', `<div class="foto" id="foto">${riquadroFoto()}</div><input type="file" id="scatto" accept="image/*" capture="environment" hidden><input type="file" id="file" accept="image/*" ${maxFoto() > 1 ? 'multiple' : ''} hidden>`) : ''}
   ${campo('Rilasciato', chips('rilasciato', ['Sì', 'No'], [c.rilasciato], false))}
+  </div>
   <details ${m ? 'open' : ''}><summary>Ora, canna e note</summary>
   <div class="campo"><label for="ora">Ora</label><input type="time" id="ora" value="${esc(c.ora)}"></div>
   ${campo('Canna', chips('canna', prima(u.canne, l.canne), [c.canna], false))}
   <div class="campo"><label for="note">Note</label><textarea id="note" rows="2">${esc(c.note)}</textarea></div></details>
-  <div class="azioni"><button class="btn">${m ? 'Salva modifiche' : 'Salva cattura'}</button>${m ? '<button type="button" class="btn via" data-az="delCattura">Elimina cattura</button>' : ''}</div></form>`;
+  <div class="azioni"><button class="btn">${m ? 'Salva modifiche' : c.slamato ? 'Salva slamato' : 'Salva cattura'}</button>${m ? '<button type="button" class="btn via" data-az="delCattura">Elimina pesce</button>' : ''}</div></form>`;
 }
 
 /* ---------- statistiche: stessi criteri del Riepilogo, ma con filtri personali ---------- */
@@ -452,39 +462,43 @@ function calcola() {
   const us = uscite().slice().sort((a, b) => (a.riga || 1e6) - (b.riga || 1e6)).filter(u => u.conta && (!chi || u.chi === chi) && (!f.tipo || u.tipo === f.tipo));
   const per = new Map(us.map(u => [u.id, u]));
   const cs = catture().filter(c => per.has(c.uscita) && (!f.specie || c.specie === f.specie));
-  const q = c => c.quanti || 1, somma = a => a.reduce((n, c) => n + q(c), 0);
+  const q = c => c.quanti || 1, somma = a => a.reduce((n, c) => n + (c.slamato ? 0 : q(c)), 0), persi = a => a.reduce((n, c) => n + (c.slamato ? q(c) : 0), 0);
+  const punti = a => somma(a) + (f.ordine === 'abboccate' ? persi(a) : 0);
   const g = new Map(); us.forEach(u => { if (!g.has(u.gruppo)) g.set(u.gruppo, u); });
   const gc = c => per.get(c.uscita).gruppo;
-  const tot = { uscite: g.size, catture: somma(cs), con: new Set(cs.map(gc)).size };
+  const tot = { uscite: g.size, catture: somma(cs), slamati: persi(cs), con: new Set(cs.filter(c => !c.slamato).map(gc)).size };
   const max = (a, k) => a.reduce((m, c) => Math.max(m, c[k] || 0), 0);
   function classe(diUscita, diCattura) {
     const r = new Map(), v = n => { if (!r.has(n)) r.set(n, { nome: n, g: new Set(), c: [] }); return r.get(n); };
     us.forEach(u => diUscita(u).filter(Boolean).forEach(n => v(n).g.add(u.gruppo)));
     cs.forEach(c => diCattura(c).filter(Boolean).forEach(n => { const x = v(n); x.c.push(c); x.g.add(gc(c)); }));
-    return [...r.values()].map(x => ({ nome: x.nome, uscite: x.g.size, catture: somma(x.c), resa: somma(x.c) / x.g.size, peso: max(x.c, 'peso') }))
+    return [...r.values()].map(x => ({ nome: x.nome, uscite: x.g.size, catture: somma(x.c), slamati: persi(x.c), resa: punti(x.c) / x.g.size, peso: max(x.c, 'peso') }))
       .sort((a, b) => b.resa - a.resa || b.uscite - a.uscite);
   }
   const cond = k => classe(u => g.get(u.gruppo) === u ? [u[k]] : [], c => [g.get(gc(c))[k]]);
-  const specie = {}; cs.forEach(c => { const s = specie[c.specie] = specie[c.specie] || { nome: c.specie, catture: 0, peso: 0 }; s.catture += q(c); s.peso = Math.max(s.peso, c.peso || 0); });
-  return { tot, peso: max(cs, 'peso'), lung: max(cs, 'lunghezza'), specie: Object.values(specie).sort((a, b) => b.catture - a.catture),
-    tecnica: classe(u => u.tecniche, c => [c.tecnica]), esca: classe(u => u.esche, c => c.esche || []), chi: classe(u => [u.chi], c => [per.get(c.uscita).chi]),
+  const specie = {}; cs.forEach(c => { const s = specie[c.specie] = specie[c.specie] || { nome: c.specie, catture: 0, slamati: 0, peso: 0 }; s[c.slamato ? 'slamati' : 'catture'] += q(c); s.peso = Math.max(s.peso, c.peso || 0); });
+  return { tot, peso: max(cs, 'peso'), lung: max(cs, 'lunghezza'), specie: Object.values(specie).sort((a, b) => b.catture - a.catture || b.slamati - a.slamati),
+    tecnica: classe(u => u.tecniche, c => [c.tecnica]), canna: classe(u => u.canne, c => [c.canna]), esca: classe(u => u.esche, c => c.esche || []), chi: classe(u => [u.chi], c => [per.get(c.uscita).chi]),
     spot: classe(u => [u.spot], c => [per.get(c.uscita).spot]), luna: cond('luna'), marea: cond('marea'), vento: cond('ventoDa'), pressione: cond('tendenza') };
 }
+/** ", 3 slamati (60%)": quota sui pesci che hanno abboccato. */
+const quota = x => x.slamati ? `, ${conta(x.slamati, 'slamato', 'slamati')} (${Math.round(x.slamati / (x.slamati + x.catture) * 100)}%)` : '';
 function stat() {
   const r = calcola(), f = S.f, t = r.tot, chi = f.chi === null ? S.chi : f.chi;
   const opz = (voci, ora, tutti) => `<option value="">${tutti}</option>` + voci.map(v => `<option ${v === ora ? 'selected' : ''}>${esc(v)}</option>`).join('');
   const classe = (titolo, righe, it) => {
     if (!righe.length) return '';
     const m = Math.max(...righe.map(x => x.resa), .01);
-    return `<section class="classe"><h2>${titolo}</h2><ol>${righe.slice(0, 8).map(x => `<li class="${x.uscite < 3 ? 'poche' : ''}"><div class="v"><span class="${it ? 'acqua-nome' : ''}">${esc(x.nome)}</span><span>${num(x.resa)}</span></div><div class="stanga"><i style="width:${x.resa / m * 100}%"></i></div><div class="sotto">${conta(x.catture, 'pesce', 'pesci')} in ${conta(x.uscite, 'uscita', 'uscite')}${x.peso ? `, il più grosso ${num(x.peso, 2)} kg` : ''}</div></li>`).join('')}</ol></section>`;
+    return `<section class="classe"><h2>${titolo}</h2><ol>${righe.slice(0, 8).map(x => `<li class="${x.uscite < 3 ? 'poche' : ''}"><div class="v"><span class="${it ? 'acqua-nome' : ''}">${esc(x.nome)}</span><span>${num(x.resa)}</span></div><div class="stanga"><i style="width:${x.resa / m * 100}%"></i></div><div class="sotto">${conta(x.catture, 'preso', 'presi')}${quota(x)} in ${conta(x.uscite, 'uscita', 'uscite')}${x.peso ? `, il più grosso ${num(x.peso, 2)} kg` : ''}</div></li>`).join('')}</ol></section>`;
   };
   return `<div class="pad" style="padding-top:22px"><h1>Statistiche</h1></div>
   <div class="filtri"><label>Pescatore<select data-filtro="chi">${opz(S.d.liste.pescatori, chi, 'Tutti')}</select></label><label>Spot<select data-filtro="tipo">${opz(['Mare', 'Foce', 'Lago', 'Fiume'], f.tipo, 'Tutti')}</select></label><label>Specie<select data-filtro="specie">${opz(S.d.liste.specie, f.specie, 'Tutte')}</select></label></div>
   ${!t.uscite ? '<p class="vuoto tenue">Nessuna uscita con questi filtri.</p>' : `
-  <div class="numeri"><div><b>${t.uscite}</b><span>${t.uscite === 1 ? 'uscita' : 'uscite'}</span></div><div><b>${t.catture}</b><span>${t.catture === 1 ? 'pesce' : 'pesci'}</span></div><div><b>${num(t.catture / t.uscite)}</b><span>pesci a uscita</span></div>
-  <div><b>${t.uscite - t.con}</b><span>${f.specie ? 'senza ' + esc(f.specie.toLowerCase()) : 'a vuoto'}</span></div>${r.peso ? `<div><b>${num(r.peso, 2)}</b><span>kg il più pesante</span></div>` : ''}${r.lung ? `<div><b>${num(r.lung)}</b><span>cm il più lungo</span></div>` : ''}</div>
-  <p class="pad sotto" style="padding-top:14px">Le classifiche mostrano i pesci a uscita. Le barre chiare hanno meno di 3 uscite: prendile con cautela.</p>
-  ${classe('Tecniche', r.tecnica)}${classe('Esche', r.esca)}${!f.specie && r.specie.length ? `<section class="classe"><h2>Specie</h2><ol>${r.specie.map(x => `<li><div class="v"><span>${esc(x.nome)}</span><span>${x.catture}</span></div>${x.peso ? `<div class="sotto">Il più grosso ${num(x.peso, 2)} kg</div>` : ''}</li>`).join('')}</ol></section>` : ''}
+  <div class="numeri"><div><b>${t.uscite}</b><span>${t.uscite === 1 ? 'uscita' : 'uscite'}</span></div><div><b>${t.catture}</b><span>${t.catture === 1 ? 'preso' : 'presi'}</span></div><div><b>${num(t.catture / t.uscite)}</b><span>presi a uscita</span></div>
+  <div><b>${t.uscite - t.con}</b><span>${f.specie ? 'senza ' + esc(f.specie.toLowerCase()) : 'a vuoto'}</span></div>${t.slamati ? `<div><b>${t.catture + t.slamati}</b><span>abboccate</span></div><div><b>${Math.round(t.slamati / (t.catture + t.slamati) * 100)}%</b><span>slamati (${t.slamati})</span></div>` : ''}${r.peso ? `<div><b>${num(r.peso, 2)}</b><span>kg il più pesante</span></div>` : ''}${r.lung ? `<div><b>${num(r.lung)}</b><span>cm il più lungo</span></div>` : ''}</div>
+  ${t.slamati ? `<div class="chips pad" style="padding-top:20px" role="group" aria-label="Ordina le classifiche per"><button class="chip" data-az="ordine" data-o="" aria-pressed="${f.ordine !== 'abboccate'}">Presi</button><button class="chip" data-az="ordine" data-o="abboccate" aria-pressed="${f.ordine === 'abboccate'}">Abboccate</button></div>` : ''}
+  <p class="pad sotto" style="padding-top:14px">Le classifiche mostrano ${t.slamati && f.ordine === 'abboccate' ? 'le abboccate (presi e slamati)' : 'i pesci presi'} a uscita. Le barre chiare hanno meno di 3 uscite: prendile con cautela.</p>
+  ${classe('Tecniche', r.tecnica)}${classe('Esche', r.esca)}${classe('Canne', r.canna)}${!f.specie && r.specie.length ? `<section class="classe"><h2>Specie</h2><ol>${r.specie.map(x => `<li><div class="v"><span>${esc(x.nome)}</span><span>${x.catture}</span></div>${x.peso || x.slamati ? `<div class="sotto">${[x.slamati ? conta(x.slamati, 'slamato', 'slamati') : '', x.peso ? `il più grosso ${num(x.peso, 2)} kg` : ''].filter(Boolean).join(', ')}</div>` : ''}</li>`).join('')}</ol></section>` : ''}
   ${classe('Spot', r.spot, true)}${classe('Luna', r.luna)}${classe('Marea', r.marea)}${classe('Vento da', r.vento)}${classe('Pressione', r.pressione)}${chi ? '' : classe('Pescatori', r.chi)}`}`;
 }
 
@@ -546,17 +560,19 @@ const FORM = {
   async cattura(f, b) {
     const v = id => f.querySelector('#' + id).value, m = S.mod;
     const d = { uscita: v('sel'), specie: valori('specie')[0] || '', quanti: Number($('#quanti').textContent), tecnica: valori('tecnica')[0] || '', canna: valori('canna')[0] || '', esche: valori('esche'), peso: v('peso'), lunghezza: v('lunghezza'), ora: v('ora'), rilasciato: valori('rilasciato')[0] || '', note: v('note') };
+    if (S.d.conSlamati) d.slamato = f.dataset.esito === 'slamato';
     if (!d.specie) return toast('Scegli la specie', true);
+    if (d.slamato) d.peso = d.lunghezza = d.rilasciato = '';
     if (S.preparo) return toast('Un attimo: sto preparando le foto', true);
     for (const k of ['peso', 'lunghezza']) { const n = d[k] === '' ? '' : Number(d[k].replace(',', '.')); if (Number.isNaN(n)) return toast('Controlla ' + (k === 'peso' ? 'il peso' : 'la lunghezza'), true); d[k] = n; }
     const poi = () => { S.id = d.uscita; S.vista = 'uscita'; S.torna = null; disegna(); window.scrollTo(0, 0); };
-    if (m) return esegui(b, 'modificaCattura', { ...d, riga: m.riga, primaUscita: m.uscita, primaSpecie: m.specie, ...cambioFoto(m) }, () => { poi(); toast('Modifiche salvate'); });
-    if (S.foto.length) {
+    if (m) return esegui(b, 'modificaCattura', { ...d, riga: m.riga, primaUscita: m.uscita, primaSpecie: m.specie, ...(d.slamato ? {} : cambioFoto(m)) }, () => { poi(); toast('Modifiche salvate'); });
+    if (S.foto.length && !d.slamato) {
       b.disabled = true; d.fotoIds = S.foto.map(uid);
       const ok = await Promise.all(S.foto.map((f, i) => archivio.metti('coda:' + d.fotoIds[i], f.src)));
       if (ok.includes(false)) toast('Tieni aperta l\'app finché le foto non sono inviate');
     }
-    crea(b, 'creaCattura', d, 'Cattura salvata', poi);
+    crea(b, 'creaCattura', d, d.slamato ? 'Slamato salvato' : 'Cattura salvata', poi);
   },
   voce(f, b) {
     const lista = f.dataset.l, nome = f.querySelector('input').value.trim();
@@ -597,7 +613,7 @@ const AZ = {
   },
   modCattura: b => apri('formCattura', { mod: S.d.catture.find(c => c.riga === Number(b.dataset.r)), torna: 'uscita' }),
   delUscita: b => conferma('Eliminare l\'uscita?', 'Sparisce anche dal foglio.', 'Elimina uscita', x => esegui(x, 'eliminaUscita', { id: S.mod.id }, () => { S.torna = null; S.vista = 'diario'; disegna(); toast('Uscita eliminata'); })),
-  delCattura: () => conferma('Eliminare la cattura?', 'Sparisce anche dal foglio.', 'Elimina cattura', x => esegui(x, 'eliminaCattura', { riga: S.mod.riga, primaUscita: S.mod.uscita, primaSpecie: S.mod.specie }, () => { S.vista = 'uscita'; S.torna = null; disegna(); toast('Cattura eliminata'); })),
+  delCattura: () => conferma('Eliminare questo pesce?', 'Sparisce anche dal foglio.', 'Elimina pesce', x => esegui(x, 'eliminaCattura', { riga: S.mod.riga, primaUscita: S.mod.uscita, primaSpecie: S.mod.specie }, () => { S.vista = 'uscita'; S.torna = null; disegna(); toast('Pesce eliminato'); })),
   ok: async b => { await S.ok(b); $('#dlg').close(); }, annulla: () => $('#dlg').close(),
   chip: b => {
     const box = b.parentElement, su = b.getAttribute('aria-pressed') === 'true';
@@ -605,6 +621,16 @@ const AZ = {
     b.setAttribute('aria-pressed', String(!su));
   },
   scegliFoto: () => $('#file').click(),
+  esito: b => {
+    const f = b.closest('form'), perso = b.dataset.e === 'slamato', non = f.querySelector('[data-v="Non visto"]');
+    f.dataset.esito = b.dataset.e;
+    f.querySelectorAll('[data-e]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    // slamato senza specie: quasi sempre non l'hai visto
+    if (non && perso && !valori('specie').length) non.setAttribute('aria-pressed', 'true');
+    if (non && !perso) non.setAttribute('aria-pressed', 'false');
+    if (!S.mod) f.querySelector('.azioni .btn').textContent = perso ? 'Salva slamato' : 'Salva cattura';
+  },
+  ordine: b => { S.f.ordine = b.dataset.o; const y = scrollY; disegna(); scrollTo(0, y); },
   scattaFoto: () => $('#scatto').click(),
   togliFoto: b => { S.foto.splice(Number(b.dataset.i), 1); mostraFoto(); },
   vediFoto: b => {
