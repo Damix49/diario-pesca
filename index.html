@@ -107,6 +107,8 @@ summary{padding:16px 20px 0;min-height:48px;font-weight:700;color:var(--rosa)}
 .fasi small{display:block;font-size:14px;font-weight:400}
 .coppia{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .coppia .btn{padding:12px 8px}
+.incrocio{margin-top:18px;padding:12px 14px;border-radius:6px;background:var(--terra);color:var(--terra-ink)}
+.incrocio b{display:block}
 /* foto */
 .foto{display:grid;gap:10px}
 .provini{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
@@ -179,7 +181,7 @@ const idDiario = t => (/\/s\/([\w-]{20,})/.exec(t) || /^#?d?=?([\w-]{20,})$/.exe
 const S = {
   diario: memoria.leggi('diario', ''),
   pin: memoria.leggi('pin', ''), chi: memoria.leggi('chi', ''), d: memoria.leggi('dati', null),
-  coda: memoria.leggi('coda', []), vista: 'diario', soloMie: true, f: { chi: null, tipo: '', specie: '' }, occupato: false
+  coda: memoria.leggi('coda', []), maree: memoria.leggi('maree', null), vista: 'diario', soloMie: true, f: { chi: null, tipo: '', specie: '' }, occupato: false
 };
 const ICONE = {
   indietro: '<path d="M15 5l-7 7 7 7"/>', diario: '<path d="M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2z"/><path d="M9 9h6M9 13h6"/>',
@@ -197,18 +199,23 @@ const conta = (n, uno, piu) => `${n} ${n === 1 ? uno : piu}`;
 /* ---------- fasi del giorno: stesso calcolo dello script ---------- */
 const FASI = ['Alba', 'Mattina', 'Pomeriggio', 'Tramonto', 'Notte'];
 
+/** Minuti di differenza da Greenwich: ora legale dall'ultima domenica di marzo all'ultima di ottobre. */
+function fuso_(giorno) {
+  const t = Date.parse(giorno + 'T12:00:00Z'), anno = Number(giorno.slice(0, 4));
+  const domenica = function (mese) { const u = new Date(Date.UTC(anno, mese, 31, 12)); return u.getTime() - u.getUTCDay() * 86400000; };
+  return t >= domenica(2) && t < domenica(9) ? 120 : 60;
+}
+
 /** Alba e tramonto in minuti dalla mezzanotte italiana, calcolati dalla posizione (scarto di un paio di minuti). */
 function sole_(giorno, lat, lon) {
-  const g = Math.PI / 180, t = Date.parse(giorno + 'T12:00:00Z'), anno = Number(giorno.slice(0, 4));
+  const g = Math.PI / 180, t = Date.parse(giorno + 'T12:00:00Z');
   const n = Math.round((t - Date.UTC(2000, 0, 1, 12)) / 86400000) - lon / 360;
   const M = (357.5291 + 0.98560028 * n) % 360;
   const L = (M + 1.9148 * Math.sin(M * g) + 0.02 * Math.sin(2 * M * g) + 282.9372) % 360;
   const mezzogiorno = 720 - lon * 4 + (0.0053 * Math.sin(M * g) - 0.0069 * Math.sin(2 * L * g)) * 1440;
   const d = Math.asin(Math.sin(L * g) * Math.sin(23.44 * g));
   const w = Math.acos((Math.sin(-0.833 * g) - Math.sin(lat * g) * Math.sin(d)) / (Math.cos(lat * g) * Math.cos(d))) / g * 4;
-  // ora legale dall'ultima domenica di marzo all'ultima di ottobre
-  const domenica = function (mese) { const u = new Date(Date.UTC(anno, mese, 31, 12)); return u.getTime() - u.getUTCDay() * 86400000; };
-  const fuso = t >= domenica(2) && t < domenica(9) ? 120 : 60;
+  const fuso = fuso_(giorno);
   return { alba: mezzogiorno - w + fuso, mezzogiorno: mezzogiorno + fuso, tramonto: mezzogiorno + w + fuso };
 }
 
@@ -244,6 +251,56 @@ function fasi_(giorno, dalle, alle, lat, lon) {
   }
   return tratti;
 }
+
+/** Posizione della luna: angolo orario e altezza sull'orizzonte, in gradi. */
+function posizioneLuna_(ms, lat, lon) {
+  const g = Math.PI / 180, giri = function (x) { return 2 * Math.PI * (x - Math.floor(x)); }, sin = Math.sin, cos = Math.cos;
+  const d = ms / 86400000 - 10957.5, T = d / 36525, arco = 206264.8;
+  const L0 = giri(0.606433 + 1336.855225 * T), l = giri(0.374897 + 1325.55241 * T), s = giri(0.993133 + 99.997361 * T);
+  const D = giri(0.827361 + 1236.853086 * T), F = giri(0.259086 + 1342.227825 * T);
+  const dL = 22640 * sin(l) - 4586 * sin(l - 2 * D) + 2370 * sin(2 * D) + 769 * sin(2 * l) - 668 * sin(s) - 412 * sin(2 * F) -
+    212 * sin(2 * l - 2 * D) - 206 * sin(l + s - 2 * D) + 192 * sin(l + 2 * D) - 165 * sin(s - 2 * D) - 125 * sin(D) -
+    110 * sin(l + s) + 148 * sin(l - s) - 55 * sin(2 * F - 2 * D);
+  const h = F - 2 * D, S = F + (dL + 412 * sin(2 * F) + 541 * sin(s)) / arco;
+  const N = -526 * sin(h) + 44 * sin(l + h) - 31 * sin(h - l) - 23 * sin(s + h) + 11 * sin(h - s) - 25 * sin(F - 2 * l) + 21 * sin(F - l);
+  const lungo = L0 + dL / arco, largo = (18520 * sin(S) + N) / arco, e = 23.4393 * g;
+  const ar = Math.atan2(sin(lungo) * cos(e) - Math.tan(largo) * sin(e), cos(lungo));
+  const de = Math.asin(sin(largo) * cos(e) + cos(largo) * sin(e) * sin(lungo));
+  const H = (280.46062 + 360.98564737 * d + lon) * g - ar;
+  return { orario: Math.atan2(sin(H), cos(H)) / g, altezza: Math.asin(sin(lat * g) * sin(de) + cos(lat * g) * cos(de) * cos(H)) / g };
+}
+
+/**
+ * Picchi di luna (teoria solunare) che toccano l'intervallo, in minuti come le fasi.
+ * Maggiori: un'ora prima e dopo la luna alta o dal lato opposto della Terra. Minori: mezz'ora prima e dopo che sorge o tramonta.
+ * "sole" dice se la luna sorge o tramonta entro mezz'ora dall'alba o dal tramonto.
+ */
+function picchi_(giorno, da, a, lat, lon) {
+  const zero = Date.parse(giorno + 'T00:00:00Z') - fuso_(giorno) * 60000, trovati = [], P = 10;
+  const quando = function (m) { return posizioneLuna_(zero + m * 60000, lat, lon); };
+  const segna = function (luna, m, raggio) {
+    const ora = Math.round(m);
+    if (ora + raggio <= da || ora - raggio >= a) return;
+    const p = { luna: luna, da: ora - raggio, a: ora + raggio, sole: '' };
+    if (raggio === 30) {
+      const g = Math.floor(ora / 1440), s = sole_(new Date(Date.parse(giorno + 'T12:00:00Z') + g * 86400000).toISOString().slice(0, 10), lat, lon);
+      if (Math.abs(ora - g * 1440 - s.alba) <= 30) p.sole = 'alba';
+      else if (Math.abs(ora - g * 1440 - s.tramonto) <= 30) p.sole = 'tramonto';
+    }
+    trovati.push(p);
+  };
+  let x = quando(da - 70);
+  for (let m = da - 70; m < a + 70; m += P) {
+    const y = quando(m + P), sale = function (v, w) { return m + P * v / (v - w); };
+    if (x.orario < 0 && y.orario >= 0) segna('alta', sale(x.orario, y.orario), 60);
+    if (x.orario > 90 && y.orario < -90) segna('opposta', sale(x.orario - 180, y.orario + 180), 60);
+    const p = x.altezza - 0.125, q = y.altezza - 0.125;
+    if (p < 0 && q >= 0) segna('sorge', sale(p, q), 30);
+    if (p >= 0 && q < 0) segna('tramonta', sale(p, q), 30);
+    x = y;
+  }
+  return trovati;
+}
 const hhmm = m => `${due(Math.floor(m / 60) % 24)}:${due(m % 60)}`;
 /** Fasi di un'uscita: quelle del foglio, o calcolate qui se non è ancora stata inviata. */
 function fasiDi(u) {
@@ -263,6 +320,30 @@ function faseDiPesce(c, u) {
   const fs = fasiDi(u);
   return c.ora ? faseAllOra(fs, c.ora) : fs.find(f => f.fase === c.fase) || (fs.length === 1 && !c.fase ? fs[0] : null);
 }
+/** Coordinate dello spot, se ci sono. */
+const luogo = nome => S.d.liste.spot.find(x => x.nome === nome && typeof x.lat === 'number' && typeof x.lon === 'number');
+/** Ore di pesca di un'uscita: senza orari o coordinate si suppongono 3 ore, come nel foglio. */
+function oreDi(u) {
+  const fs = fasiDi(u);
+  return fs.length ? (fs[fs.length - 1].a - fs[0].da) / 60 : 3;
+}
+/** Ora in cui la luna sorge e tramonta in un giorno. Circa una volta al mese una delle due manca. */
+function oreLuna(data, s) {
+  const v = picchi_(data, 0, 1440, s.lat, s.lon).map(p => ({ ...p, ora: (p.da + p.a) / 2 })).filter(p => p.ora >= 0 && p.ora < 1440);
+  const di = l => { const p = v.find(x => x.luna === l); return p ? hhmm(Math.round(p.ora)) : ''; };
+  return { sorge: di('sorge'), tramonta: di('tramonta') };
+}
+/** Avviso speciale: la luna sorge o tramonta insieme all'alba o al tramonto del sole. */
+const incrocio = pk => { const v = (pk || []).filter(p => p.sole); return v.length ? `<div class="incrocio"><b>Luna e sole insieme</b>${v.map(p => `Alle ${hhmm(Math.round((p.da + p.a) / 2) % 1440)} ${NOME_PICCO[p.luna]} con ${CON[p.sole]}`).join('<br>')}</div>` : ''; };
+/** Picchi di luna durante un'uscita. */
+function picchiDi(u) {
+  const fs = fasiDi(u), s = luogo(u.spot);
+  return fs.length && s ? picchi_(u.data, fs[0].da, fs[fs.length - 1].a, s.lat, s.lon) : null;
+}
+const NOME_PICCO = { alta: 'luna alta', opposta: 'luna opposta', sorge: 'la luna sorge', tramonta: 'la luna tramonta' };
+const CON = { alba: 'l\'alba', tramonto: 'il tramonto' };
+const orePicco = p => `${hhmm((p.da + 1440) % 1440)}–${hhmm(p.a)}`;
+
 /** Uscita iniziata da meno di 20 ore e senza fine. */
 function aperta(u) {
   if (!S.d.conFasi || !u.dalle || u.alle) return false;
@@ -449,9 +530,16 @@ function condizioni(tutta) {
   if (u.temp !== null && u.temp !== undefined && u.temp !== '') v.push(['Acqua misurata', num(u.temp) + ' °C']);
   else if (u.mare) v.push(['Mare', num(u.mare) + ' °C']);
   if (u.pioggia3 !== null && u.pioggia3 !== undefined) v.push(['Pioggia, 3 giorni prima', num(u.pioggia3, 0) + ' mm']);
+  const pk = picchiDi(tutta);
+  const orari = tipo => (String((fs[0] || {}).maree || '').match(new RegExp(tipo + ' \\d\\d:\\d\\d', 'g')) || []).map(x => x.slice(-5)).join(' e ');
+  if (orari('Alta')) v.push(['Alta marea', orari('Alta')]);
+  if (orari('Bassa')) v.push(['Bassa marea', orari('Bassa')]);
+  if (fs[0] && typeof fs[0].escursione === 'number') v.push(['Escursione del giorno', fs[0].escursione + ' cm']);
+  if (pk) { const x = pk.filter(p => !f || p.a > f.da && p.da < f.a); v.push([x.length > 1 ? 'Picchi di luna' : 'Picco di luna', x.length ? x.map(p => `${orePicco(p)} ${NOME_PICCO[p.luna]}`).join(', ') : 'Nessuno']); }
   if (u.alba) v.push(['Alba e tramonto', `${u.alba} e ${u.tramonto}`]);
+  if (S.d.conFasi && luogo(tutta.spot)) { const l = oreLuna(tutta.data, luogo(tutta.spot)); v.push(['Luna, sorge e tramonta', [l.sorge || 'non sorge', l.tramonta || 'non tramonta'].join(' e ')]); }
   if (u.cielo) v.push(['Cielo', `${u.cielo}${u.aria !== null ? ', ' + num(u.aria, 0) + ' °C' : ''}`]);
-  return v.length ? `${barra}<dl class="condizioni">${v.map(x => `<div><dt>${x[0]}</dt><dd>${esc(x[1])}</dd></div>`).join('')}</dl>`
+  return v.length ? `${incrocio(pk)}${barra}<dl class="condizioni">${v.map(x => `<div><dt>${x[0]}</dt><dd>${esc(x[1])}</dd></div>`).join('')}</dl>`
     : `<p style="margin-top:14px">${esc(u.attesa ? 'Meteo in arrivo quando torna la rete.' : /^(In attesa|Errore|Incompleto)/.test(u.stato || '') ? u.stato : 'Meteo in arrivo…')}</p>`;
 }
 const orario = u => u.dalle ? (u.alle ? `${u.dalle}–${u.alle}` : `dalle ${u.dalle}`) : 'senza orario';
@@ -464,13 +552,42 @@ function diario() {
     ? `<div class="testa"><div><p>${mia.data === oggi() ? 'Oggi' : 'Da ieri'}, ${esc(orario(mia))}</p><h1 class="acqua-nome">${esc(mia.spot)}</h1><p style="margin-top:6px;font-weight:600">${bilancio(mia.id)}</p></div>${fase}</div>${condizioni(mia)}
        <div style="margin-top:20px;display:grid;gap:10px"><button class="btn" data-az="nuovaCattura">Aggiungi pesce</button><div class="${aperta(mia) ? 'coppia' : ''}">${aperta(mia) ? `<button class="btn sec" data-az="finito" data-id="${esc(mia.id)}">Ho finito</button>` : ''}<button class="btn sec" data-az="apriUscita" data-id="${esc(mia.id)}">Apri l'uscita</button></div></div>`
     : `<div class="testa"><div><p>${esc(giorno(oggi(), { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h1>Ciao ${esc(S.chi)}, si pesca?</h1></div>${fase}</div>
-       <div style="margin-top:22px"><button class="btn" data-az="nuovaUscita">Inizia un'uscita</button></div>`;
+       <div style="margin-top:22px"><button class="btn" data-az="nuovaUscita">Inizia un'uscita</button></div>${giornata(tutte)}`;
   return `<section class="mare">${fondali}<div>${testa}</div></section>
   <div class="capo"><h2>Uscite</h2><button class="link" data-az="nuovaUscita" style="text-align:right">Nuova uscita</button></div>
   <div class="chips pad" style="padding-bottom:10px"><button class="chip" aria-pressed="${S.soloMie}" data-az="mie" data-m="1">Le mie</button><button class="chip" aria-pressed="${!S.soloMie}" data-az="mie" data-m="">Di tutti</button></div>
   ${elenco.length ? elenco.slice(0, S.mostra || 30).map(rigaUscita).join('') + (elenco.length > (S.mostra || 30) ? '<div class="pad"><button class="link" data-az="altre">Mostra altre uscite</button></div>' : '')
     : '<p class="vuoto tenue">Ancora nessuna uscita. Iniziane una e il meteo si compila da solo.</p>'}
   <div class="pad" style="padding-top:18px"><button class="link" data-az="cambiaChi">Non sei ${esc(S.chi)}? Cambia pescatore</button><br><button class="link" data-az="invita">Invita un pescatore</button>${S.installa ? '<br><button class="link" data-az="installa">Installa l\'app sul telefono</button>' : ''}</div>`;
+}
+/** Picchi di luna e maree di oggi, sull'ultimo spot usato. Fra spot vicini la luna cambia al massimo di qualche minuto. */
+function giornata(tutte) {
+  if (!S.d.conFasi) return '';
+  const mie = tutte.filter(x => x.chi === S.chi && luogo(x.spot)), s = mie[0] ? luogo(mie[0].spot) : S.d.liste.spot.find(x => luogo(x.nome));
+  if (!s) return '';
+  const griglia = v => `<dl class="condizioni" style="margin-top:8px">${v.map(x => `<div><dt>${x[0]}</dt><dd>${esc(x[1])}</dd></div>`).join('')}</dl>`;
+  const l = oreLuna(oggi(), s);
+  const pk = picchi_(oggi(), 0, 1440, s.lat, s.lon).filter(p => p.da + p.a >= 0 && p.da + p.a < 2880);
+  const v = [['La luna sorge', l.sorge || 'Oggi no'], ['La luna tramonta', l.tramonta || 'Oggi no'],
+    ...pk.filter(p => p.luna === 'alta' || p.luna === 'opposta').map(p => ['Picco, luna ' + p.luna, orePicco(p)])];
+  let html = `${incrocio(pk)}<p style="margin-top:24px;font-weight:600">Luna di oggi</p>${griglia(v)}`;
+  if (['Mare', 'Foce'].includes(s.tipo) && S.d.conMaree) {
+    const m = S.maree && S.maree.giorno === oggi() && S.maree.spot === s.nome ? S.maree : null;
+    if (!m) chiediMaree(s.nome);
+    else if (m.maree) html += `<p style="margin-top:24px;font-weight:600">Maree di oggi, ${esc(s.nome)}</p>${griglia([...m.maree.split(', ').map(x => [x.replace(/ .*/, ' marea'), x.slice(-5)]), ['Escursione', m.escursione + ' cm']])}`;
+  }
+  return html;
+}
+/** Una richiesta al giorno per spot. Se non riesce si riprova alla prossima apertura. */
+async function chiediMaree(spot) {
+  const chiave = oggi() + spot;
+  if (S.mareeChieste === chiave) return;
+  S.mareeChieste = chiave;
+  try {
+    const m = await chiama('maree', { spot });
+    S.maree = m; memoria.scrivi('maree', m);
+    if (S.vista === 'diario') { const y = scrollY; disegna(); scrollTo(0, y); }
+  } catch (e) {}
 }
 function rigaUscita(u) {
   const n = pesciDi(u.id), futura = u.data > oggi();
@@ -601,27 +718,48 @@ function calcola() {
   const tot = { uscite: g.size, catture: somma(cs), slamati: persi(cs), con: new Set(cs.filter(c => !c.slamato).map(gc)).size };
   const max = (a, k) => a.reduce((m, c) => Math.max(m, c[k] || 0), 0);
   function classe(diUscita, diCattura) {
-    const r = new Map(), v = n => { if (!r.has(n)) r.set(n, { nome: n, g: new Set(), c: [] }); return r.get(n); };
-    us.forEach(u => diUscita(u).filter(Boolean).forEach(n => v(n).g.add(u.gruppo)));
-    cs.forEach(c => diCattura(c).filter(Boolean).forEach(n => { const x = v(n); x.c.push(c); x.g.add(gc(c)); }));
-    return [...r.values()].map(x => ({ nome: x.nome, uscite: x.g.size, catture: somma(x.c), slamati: persi(x.c), resa: punti(x.c) / x.g.size, peso: max(x.c, 'peso') }))
+    const r = new Map(), v = n => { if (!r.has(n)) r.set(n, { nome: n, g: new Set(), us: new Set(), c: [] }); return r.get(n); };
+    us.forEach(u => diUscita(u).filter(Boolean).forEach(n => { v(n).g.add(u.gruppo); v(n).us.add(u); }));
+    cs.forEach(c => diCattura(c).filter(Boolean).forEach(n => { const x = v(n); x.c.push(c); x.g.add(gc(c)); x.us.add(per.get(c.uscita)); }));
+    return [...r.values()].map(x => { const ore = S.d.conFasi ? [...x.us].reduce((n, u) => n + oreDi(u), 0) : 0; return { nome: x.nome, ore, uscite: x.g.size, catture: somma(x.c), slamati: persi(x.c), resa: punti(x.c) / (ore || x.g.size), peso: max(x.c, 'peso') }; })
       .sort((a, b) => b.resa - a.resa || b.uscite - a.uscite);
   }
   // per fase: ore di pesca di ogni pescatore, e pesci all'ora
-  function perOra(k) {
+  function perOra(di) {
     const r = new Map(), v = n => { if (!r.has(n)) r.set(n, { nome: n, ore: 0, volte: 0, c: [] }); return r.get(n); };
-    us.forEach(u => fasiDi(u).forEach(x => { if (x[k]) { const y = v(x[k]); y.ore += (x.a - x.da) / 60; y.volte++; } }));
-    cs.forEach(c => { const x = faseDiPesce(c, per.get(c.uscita)); if (x && x[k]) v(x[k]).c.push(c); });
+    us.forEach(u => fasiDi(u).forEach(x => { if (di(x)) { const y = v(di(x)); y.ore += (x.a - x.da) / 60; y.volte++; } }));
+    cs.forEach(c => { const x = faseDiPesce(c, per.get(c.uscita)); if (x && di(x)) v(di(x)).c.push(c); });
     return [...r.values()].map(x => ({ nome: x.nome, ore: x.ore, uscite: x.volte, catture: somma(x.c), slamati: persi(x.c), resa: punti(x.c) / x.ore, peso: max(x.c, 'peso') }))
       .sort((a, b) => b.resa - a.resa || b.ore - a.ore);
   }
+  /** Pesci all'ora dentro e fuori dai picchi di luna: contano solo quelli con l'ora. */
+  function perPicco() {
+    const riga = nome => ({ nome, ore: 0, us: new Set(), c: [] }), sole = riga('Luna con alba o tramonto'), si = riga('Altri picchi'), no = riga('Fuori dai picchi');
+    us.forEach(u => {
+      const pk = picchiDi(u); if (!pk) return;
+      const fs = fasiDi(u), da = fs[0].da, a = fs[fs.length - 1].a, durata = v => v.reduce((n, p) => n + Math.min(p.a, a) - Math.max(p.da, da), 0) / 60, ore = durata(pk);
+      [[sole, durata(pk.filter(p => p.sole))], [si, durata(pk.filter(p => !p.sole))]].forEach(([r, o]) => { if (o > 0) { r.ore += o; r.us.add(u.gruppo); } });
+      if ((a - da) / 60 - ore > .01) { no.ore += (a - da) / 60 - ore; no.us.add(u.gruppo); }
+    });
+    cs.forEach(c => {
+      const u = per.get(c.uscita), pk = picchiDi(u); if (!pk || !c.ora) return;
+      const fs = fasiDi(u); let t = minuti_(c.ora);
+      if (t < fs[0].da && fs[fs.length - 1].a > 1440) t += 1440;
+      const p = pk.find(p => p.da <= t && t <= p.a);
+      (p ? p.sole ? sole : si : no).c.push(c);
+    });
+    return [sole, si, no].filter(x => x.ore).map(x => ({ nome: x.nome, ore: x.ore, uscite: x.us.size, catture: somma(x.c), slamati: persi(x.c), resa: punti(x.c) / x.ore, peso: max(x.c, 'peso') }));
+  }
+  const mossa = u => { const e = (fasiDi(u)[0] || {}).escursione; return typeof e !== 'number' ? '' : e < 15 ? 'Piccola, sotto 15 cm' : e < 30 ? 'Media, da 15 a 30 cm' : 'Grande, da 30 cm in su'; };
+  const forza = x => typeof x.vento !== 'number' ? '' : x.vento < 10 ? 'Debole, sotto 10 km/h' : x.vento < 20 ? 'Medio, da 10 a 20 km/h' : 'Forte, da 20 km/h in su';
   const cond = k => classe(u => g.get(u.gruppo) === u ? [u[k]] : [], c => [g.get(gc(c))[k]]);
   const specie = {}; cs.forEach(c => { const s = specie[c.specie] = specie[c.specie] || { nome: c.specie, catture: 0, slamati: 0, peso: 0 }; s[c.slamato ? 'slamati' : 'catture'] += q(c); s.peso = Math.max(s.peso, c.peso || 0); });
   return { tot, peso: max(cs, 'peso'), lung: max(cs, 'lunghezza'), specie: Object.values(specie).sort((a, b) => b.catture - a.catture || b.slamati - a.slamati),
     tecnica: classe(u => u.tecniche, c => [c.tecnica]), canna: classe(u => u.canne, c => [c.canna]), esca: classe(u => u.esche, c => c.esche || []), chi: classe(u => [u.chi], c => [per.get(c.uscita).chi]),
-    spot: classe(u => [u.spot], c => [per.get(c.uscita).spot]), luna: cond('luna'),
-    ...(S.d.conFasi ? { fasi: perOra('fase'), marea: perOra('marea'), vento: perOra('ventoDa'), pressione: perOra('tendenza'), senzaFase: cs.filter(c => !faseDiPesce(c, per.get(c.uscita))).reduce((n, c) => n + q(c), 0) }
-      : { fasi: [], senzaFase: 0, marea: cond('marea'), vento: cond('ventoDa'), pressione: cond('tendenza') }) };
+    spot: classe(u => [u.spot], c => [per.get(c.uscita).spot]), acqua: classe(u => [u.acqua], c => [per.get(c.uscita).acqua]),
+    ...(S.d.conFasi ? { luna: classe(u => [u.luna], c => [per.get(c.uscita).luna]), fasi: perOra(x => x.fase), marea: perOra(x => x.marea), vento: perOra(x => x.ventoDa), forza: perOra(forza), escursione: classe(u => [mossa(u)], c => [mossa(per.get(c.uscita))]), pressione: perOra(x => x.tendenza), picchi: perPicco(),
+      senzaOra: cs.filter(c => !c.ora).reduce((n, c) => n + q(c), 0), senzaFase: cs.filter(c => !faseDiPesce(c, per.get(c.uscita))).reduce((n, c) => n + q(c), 0) }
+      : { fasi: [], picchi: [], forza: [], escursione: [], senzaFase: 0, senzaOra: 0, luna: cond('luna'), marea: cond('marea'), vento: cond('ventoDa'), pressione: cond('tendenza') }) };
 }
 /** ", 3 slamati (60%)": quota sui pesci che hanno abboccato. */
 const quota = x => x.slamati ? `, ${conta(x.slamati, 'slamato', 'slamati')} (${Math.round(x.slamati / (x.slamati + x.catture) * 100)}%)` : '';
@@ -639,10 +777,11 @@ function stat() {
   <div class="numeri"><div><b>${t.uscite}</b><span>${t.uscite === 1 ? 'uscita' : 'uscite'}</span></div><div><b>${t.catture}</b><span>${t.catture === 1 ? 'preso' : 'presi'}</span></div><div><b>${num(t.catture / t.uscite)}</b><span>presi a uscita</span></div>
   <div><b>${t.uscite - t.con}</b><span>${f.specie ? 'senza ' + esc(f.specie.toLowerCase()) : 'a vuoto'}</span></div>${t.slamati ? `<div><b>${t.catture + t.slamati}</b><span>abboccate</span></div><div><b>${Math.round(t.slamati / (t.catture + t.slamati) * 100)}%</b><span>slamati (${t.slamati})</span></div>` : ''}${r.peso ? `<div><b>${num(r.peso, 2)}</b><span>kg il più pesante</span></div>` : ''}${r.lung ? `<div><b>${num(r.lung)}</b><span>cm il più lungo</span></div>` : ''}</div>
   ${t.slamati ? `<div class="chips pad" style="padding-top:20px" role="group" aria-label="Ordina le classifiche per"><button class="chip" data-az="ordine" data-o="" aria-pressed="${f.ordine !== 'abboccate'}">Presi</button><button class="chip" data-az="ordine" data-o="abboccate" aria-pressed="${f.ordine === 'abboccate'}">Abboccate</button></div>` : ''}
-  <p class="pad sotto" style="padding-top:14px">Le classifiche mostrano ${t.slamati && f.ordine === 'abboccate' ? 'le abboccate (presi e slamati)' : 'i pesci presi'} a uscita${S.d.conFasi ? '; fasi, marea, vento e pressione quelli all\'ora' : ''}. Le barre chiare hanno meno di 3 uscite: prendile con cautela.</p>
-  ${classe('Fasi del giorno, all\'ora', r.fasi)}${r.senzaFase ? `<p class="pad sotto" style="padding-top:8px">${conta(r.senzaFase, 'pesce', 'pesci')} senza ora né fase: ${r.senzaFase === 1 ? 'non conta' : 'non contano'} qui. Apri il pesce per aggiungerla.</p>` : ''}
+  <p class="pad sotto" style="padding-top:14px">Le classifiche mostrano ${t.slamati && f.ordine === 'abboccate' ? 'le abboccate (presi e slamati)' : 'i pesci presi'} ${S.d.conFasi ? 'per ogni ora di pesca' : 'a uscita'}. Le barre chiare hanno meno di 3 uscite: prendile con cautela.</p>
+  ${classe('Fasi del giorno', r.fasi)}${r.senzaFase ? `<p class="pad sotto" style="padding-top:8px">${conta(r.senzaFase, 'pesce', 'pesci')} senza ora né fase: ${r.senzaFase === 1 ? 'non conta' : 'non contano'} qui. Apri il pesce per aggiungerla.</p>` : ''}
+  ${classe('Picchi di luna', r.picchi)}${r.picchi.length && r.senzaOra ? `<p class="pad sotto" style="padding-top:8px">${conta(r.senzaOra, 'pesce', 'pesci')} senza ora: ${r.senzaOra === 1 ? 'non conta' : 'non contano'} qui, la fase non basta.</p>` : ''}
   ${classe('Tecniche', r.tecnica)}${classe('Esche', r.esca)}${classe('Canne', r.canna)}${!f.specie && r.specie.length ? `<section class="classe"><h2>Specie</h2><ol>${r.specie.map(x => `<li><div class="v"><span>${esc(x.nome)}</span><span>${x.catture}</span></div>${x.peso || x.slamati ? `<div class="sotto">${[x.slamati ? conta(x.slamati, 'slamato', 'slamati') : '', x.peso ? `il più grosso ${num(x.peso, 2)} kg` : ''].filter(Boolean).join(', ')}</div>` : ''}</li>`).join('')}</ol></section>` : ''}
-  ${classe('Spot', r.spot, true)}${classe('Luna', r.luna)}${classe(S.d.conFasi ? 'Marea, all\'ora' : 'Marea', r.marea)}${classe(S.d.conFasi ? 'Vento, all\'ora' : 'Vento da', r.vento)}${classe(S.d.conFasi ? 'Pressione, all\'ora' : 'Pressione', r.pressione)}${chi ? '' : classe('Pescatori', r.chi)}`}`;
+  ${classe('Spot', r.spot, true)}${classe('Acqua', r.acqua)}${classe('Fase lunare', r.luna)}${classe('Marea', r.marea)}${classe('Escursione di marea', r.escursione)}${classe('Vento da', r.vento)}${classe('Forza del vento', r.forza)}${classe('Pressione', r.pressione)}${chi ? '' : classe('Pescatori', r.chi)}`}`;
 }
 
 /* ---------- finestre ---------- */
