@@ -99,6 +99,14 @@ summary{padding:16px 20px 0;min-height:48px;font-weight:700;color:var(--rosa)}
 .termo.no::-webkit-slider-runnable-track{opacity:.45}
 .termo.no::-moz-range-track{opacity:.45}
 .scala{display:flex;justify-content:space-between;padding:0 8px;font-size:14px;color:var(--tenue)}
+/* fasi del giorno */
+.fasi{display:flex;gap:8px;overflow-x:auto;margin:18px -20px 0;padding:2px 20px;scrollbar-width:none}
+.fasi::-webkit-scrollbar{display:none}
+.fasi button{flex:none;min-height:52px;padding:6px 14px;border:1px solid currentColor;border-radius:6px;background:none;text-align:left;line-height:1.25}
+.fasi button[aria-pressed=true]{background:var(--terra);color:var(--terra-ink);font-weight:700}
+.fasi small{display:block;font-size:14px;font-weight:400}
+.coppia{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.coppia .btn{padding:12px 8px}
 /* foto */
 .foto{display:grid;gap:10px}
 .provini{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
@@ -185,6 +193,82 @@ const adesso = () => { const d = new Date(); return `${due(d.getHours())}:${due(
 const giorno = (iso, opz) => new Date(iso + 'T12:00').toLocaleDateString('it-IT', opz);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 const conta = (n, uno, piu) => `${n} ${n === 1 ? uno : piu}`;
+
+/* ---------- fasi del giorno: stesso calcolo dello script ---------- */
+const FASI = ['Alba', 'Mattina', 'Pomeriggio', 'Tramonto', 'Notte'];
+
+/** Alba e tramonto in minuti dalla mezzanotte italiana, calcolati dalla posizione (scarto di un paio di minuti). */
+function sole_(giorno, lat, lon) {
+  const g = Math.PI / 180, t = Date.parse(giorno + 'T12:00:00Z'), anno = Number(giorno.slice(0, 4));
+  const n = Math.round((t - Date.UTC(2000, 0, 1, 12)) / 86400000) - lon / 360;
+  const M = (357.5291 + 0.98560028 * n) % 360;
+  const L = (M + 1.9148 * Math.sin(M * g) + 0.02 * Math.sin(2 * M * g) + 282.9372) % 360;
+  const mezzogiorno = 720 - lon * 4 + (0.0053 * Math.sin(M * g) - 0.0069 * Math.sin(2 * L * g)) * 1440;
+  const d = Math.asin(Math.sin(L * g) * Math.sin(23.44 * g));
+  const w = Math.acos((Math.sin(-0.833 * g) - Math.sin(lat * g) * Math.sin(d)) / (Math.cos(lat * g) * Math.cos(d))) / g * 4;
+  // ora legale dall'ultima domenica di marzo all'ultima di ottobre
+  const domenica = function (mese) { const u = new Date(Date.UTC(anno, mese, 31, 12)); return u.getTime() - u.getUTCDay() * 86400000; };
+  const fuso = t >= domenica(2) && t < domenica(9) ? 120 : 60;
+  return { alba: mezzogiorno - w + fuso, mezzogiorno: mezzogiorno + fuso, tramonto: mezzogiorno + w + fuso };
+}
+
+function minuti_(testo) {
+  const m = /^(\d{1,2})[:.](\d{2})/.exec(String(testo || '').trim());
+  return m && Number(m[1]) < 24 ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/**
+ * Le fasi toccate da un'uscita, in ordine: [{ fase, da, a }] in minuti, oltre 1440 se si passa la mezzanotte.
+ * Senza ora di fine si suppongono 3 ore. Un pezzetto sotto i 15 minuti si unisce alla fase vicina.
+ */
+function fasi_(giorno, dalle, alle, lat, lon) {
+  let da = minuti_(dalle), a = minuti_(alle);
+  if (da === null) da = 360;
+  if (a === null) a = da + 180;
+  if (a <= da) a += 1440;
+  const tratti = [];
+  for (let g = -1; g <= 1; g++) {
+    const data = function (k) { return new Date(Date.parse(giorno + 'T12:00:00Z') + k * 86400000).toISOString().slice(0, 10); };
+    const s = sole_(data(g), lat, lon), dopo = sole_(data(g + 1), lat, lon), o = g * 1440;
+    const c = [s.alba - 60, s.alba + 90, s.mezzogiorno, s.tramonto - 90, s.tramonto + 60, dopo.alba - 60 + 1440]
+      .map(function (x) { return Math.round(x) + o; });
+    FASI.forEach(function (f, i) {
+      const x = Math.max(da, c[i]), y = Math.min(a, c[i + 1]);
+      if (y > x) tratti.push({ fase: f, da: x, a: y });
+    });
+  }
+  for (let i = 0; i < tratti.length && tratti.length > 1;) {
+    if (tratti[i].a - tratti[i].da >= 15) { i++; continue; }
+    if (i > 0) tratti[i - 1].a = tratti[i].a; else tratti[1].da = tratti[0].da;
+    tratti.splice(i, 1);
+  }
+  return tratti;
+}
+const hhmm = m => `${due(Math.floor(m / 60) % 24)}:${due(m % 60)}`;
+/** Fasi di un'uscita: quelle del foglio, o calcolate qui se non è ancora stata inviata. */
+function fasiDi(u) {
+  if (!S.d.conFasi || !u) return [];
+  if (u.fasi && u.fasi.length) return u.fasi;
+  const s = S.d.liste.spot.find(x => x.nome === u.spot);
+  return s && typeof s.lat === 'number' && typeof s.lon === 'number' ? fasi_(u.data, u.dalle, u.alle, s.lat, s.lon) : [];
+}
+function faseAllOra(fs, ora) {
+  let t = minuti_(ora);
+  if (t === null || !fs.length) return null;
+  if (t < fs[0].da && fs[fs.length - 1].a > 1440) t += 1440;
+  return fs.filter(f => f.da <= t).pop() || fs[0];
+}
+/** Fase di un pesce: dall'ora, altrimenti quella scelta a mano, altrimenti l'unica possibile. */
+function faseDiPesce(c, u) {
+  const fs = fasiDi(u);
+  return c.ora ? faseAllOra(fs, c.ora) : fs.find(f => f.fase === c.fase) || (fs.length === 1 && !c.fase ? fs[0] : null);
+}
+/** Uscita iniziata da meno di 20 ore e senza fine. */
+function aperta(u) {
+  if (!S.d.conFasi || !u.dalle || u.alle) return false;
+  const ore = (Date.now() - new Date(`${u.data}T${u.dalle}`)) / 36e5;
+  return ore >= 0 && ore < 20;
+}
 
 /* ---------- collegamento al foglio ---------- */
 async function chiama(azione, dati, attesa = 45000) {
@@ -301,7 +385,8 @@ function uscite() {
     ...x.dati, id: idUscita(x.dati), attesa: true, tipo: (S.d.liste.spot.find(s => s.nome === x.dati.spot) || {}).tipo,
     conta: x.dati.data <= oggi(), gruppo: idUscita(x.dati)
   }));
-  return [...S.d.uscite.filter(u => !att.some(a => a.id === u.id)), ...att]
+  const fine = Object.fromEntries(S.coda.filter(x => x.azione === 'fineUscita').map(x => [x.dati.id, x.dati.alle]));
+  return [...S.d.uscite.filter(u => !att.some(a => a.id === u.id)), ...att].map(u => fine[u.id] ? { ...u, alle: fine[u.id], fasi: [] } : u)
     .sort((a, b) => (b.data + (b.dalle || '')).localeCompare(a.data + (a.dalle || '')));
 }
 function catture() { return [...S.d.catture, ...S.coda.filter(x => x.azione === 'creaCattura').map(x => ({ ...x.dati, attesa: true }))]; }
@@ -331,7 +416,7 @@ function disegna() {
     `<button class="tab" data-az="vai" data-v="diario" ${S.vista !== 'stat' ? 'aria-current="page"' : ''}>${ico('diario')}Diario</button>` +
     `<button class="tab azione" data-az="nuovaCattura">${ico('pesce')}Aggiungi pesce</button>` +
     `<button class="tab" data-az="vai" data-v="stat" ${S.vista === 'stat' ? 'aria-current="page"' : ''}>${ico('stat')}Statistiche</button>`;
-  avvisi(); caricaFoto(); if ($('#termo')) mostraTemp();
+  avvisi(); caricaFoto(); if ($('#termo')) mostraTemp(); if ($('#quando')) mostraQuando();
 }
 function apri(vista, extra) {
   Object.assign(S, extra || {}, { vista });
@@ -351,8 +436,12 @@ function scegliChi() {
   dialogo(`<h2>Chi sei?</h2><p class="tenue">Questo telefono se lo ricorda.</p><div class="azioni">${S.d.liste.pescatori.map(p =>
     `<button class="btn sec" data-az="sonoIo" data-n="${esc(p)}">${esc(p)}</button>`).join('')}</div>`);
 }
-function condizioni(u) {
-  const v = [];
+function condizioni(tutta) {
+  const v = [], fs = fasiDi(tutta), ora = tutta.data === oggi() ? faseAllOra(fs, adesso()) : null;
+  const f = fs.find(x => x.da === S.fase) || ora || fs[0], ha = f && f.vento !== null && f.vento !== undefined;
+  const u = ha ? { ...tutta, ...f } : tutta;
+  const barra = fs.length && ha ? `<div class="fasi" role="group" aria-label="Fasi dell'uscita">${fs.map(x =>
+    `<button data-az="fase" data-n="${x.da}" aria-pressed="${x === f}">${x.fase}<small>${hhmm(x.da)}–${hhmm(x.a)}</small></button>`).join('')}</div>` : '';
   if (u.vento !== null && u.vento !== undefined) v.push(['Vento', `${num(u.vento, 0)} km/h da ${u.ventoDa}`]);
   if (u.pressione) v.push(['Pressione', `${num(u.pressione, 0)} hPa, ${(u.tendenza || '').toLowerCase()}`]);
   if (u.onda !== null && u.onda !== undefined) v.push(['Onda', num(u.onda, 1) + ' m']);
@@ -362,18 +451,18 @@ function condizioni(u) {
   if (u.pioggia3 !== null && u.pioggia3 !== undefined) v.push(['Pioggia, 3 giorni prima', num(u.pioggia3, 0) + ' mm']);
   if (u.alba) v.push(['Alba e tramonto', `${u.alba} e ${u.tramonto}`]);
   if (u.cielo) v.push(['Cielo', `${u.cielo}${u.aria !== null ? ', ' + num(u.aria, 0) + ' °C' : ''}`]);
-  return v.length ? `<dl class="condizioni">${v.map(x => `<div><dt>${x[0]}</dt><dd>${esc(x[1])}</dd></div>`).join('')}</dl>`
+  return v.length ? `${barra}<dl class="condizioni">${v.map(x => `<div><dt>${x[0]}</dt><dd>${esc(x[1])}</dd></div>`).join('')}</dl>`
     : `<p style="margin-top:14px">${esc(u.attesa ? 'Meteo in arrivo quando torna la rete.' : /^(In attesa|Errore|Incompleto)/.test(u.stato || '') ? u.stato : 'Meteo in arrivo…')}</p>`;
 }
 const orario = u => u.dalle ? (u.alle ? `${u.dalle}–${u.alle}` : `dalle ${u.dalle}`) : 'senza orario';
 
 function diario() {
-  const tutte = uscite(), mia = tutte.find(u => u.data === oggi() && u.chi === S.chi), l = S.d.luna;
+  const tutte = uscite(), mia = tutte.find(u => u.chi === S.chi && aperta(u)) || tutte.find(u => u.data === oggi() && u.chi === S.chi), l = S.d.luna;
   const elenco = tutte.filter(u => (!S.soloMie || u.chi === S.chi));
   const fase = `<div class="luna">${luna(l.illuminata, l.angolo < 180)}${esc(l.fase)}</div>`;
   const testa = mia
-    ? `<div class="testa"><div><p>Oggi, ${esc(orario(mia))}</p><h1 class="acqua-nome">${esc(mia.spot)}</h1><p style="margin-top:6px;font-weight:600">${bilancio(mia.id)}</p></div>${fase}</div>${condizioni(mia)}
-       <div style="margin-top:20px;display:grid;gap:10px"><button class="btn" data-az="nuovaCattura">Aggiungi pesce</button><button class="btn sec" data-az="apriUscita" data-id="${esc(mia.id)}">Apri l'uscita</button></div>`
+    ? `<div class="testa"><div><p>${mia.data === oggi() ? 'Oggi' : 'Da ieri'}, ${esc(orario(mia))}</p><h1 class="acqua-nome">${esc(mia.spot)}</h1><p style="margin-top:6px;font-weight:600">${bilancio(mia.id)}</p></div>${fase}</div>${condizioni(mia)}
+       <div style="margin-top:20px;display:grid;gap:10px"><button class="btn" data-az="nuovaCattura">Aggiungi pesce</button><div class="${aperta(mia) ? 'coppia' : ''}">${aperta(mia) ? `<button class="btn sec" data-az="finito" data-id="${esc(mia.id)}">Ho finito</button>` : ''}<button class="btn sec" data-az="apriUscita" data-id="${esc(mia.id)}">Apri l'uscita</button></div></div>`
     : `<div class="testa"><div><p>${esc(giorno(oggi(), { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h1>Ciao ${esc(S.chi)}, si pesca?</h1></div>${fase}</div>
        <div style="margin-top:22px"><button class="btn" data-az="nuovaUscita">Inizia un'uscita</button></div>`;
   return `<section class="mare">${fondali}<div>${testa}</div></section>
@@ -396,8 +485,8 @@ function vistaUscita() {
   return `<div class="barra"><button class="tondo" data-az="vai" data-v="diario" aria-label="Torna al diario">${ico('indietro')}</button><h1>${esc(giorno(u.data, { weekday: 'long', day: 'numeric', month: 'long' }))}</h1></div>
   <section class="mare">${fondali}<div><div class="testa"><div><p>${esc(u.chi)}, ${esc(orario(u))}</p><h1 class="acqua-nome">${esc(u.spot)}</h1></div>${u.luna ? `<div class="luna">${luna(u.illuminata ?? 0, /cresc|Primo|nuova/i.test(u.luna))}${esc(u.luna)}</div>` : ''}</div>${condizioni(u)}</div></section>
   <div class="capo"><h2>${c.length ? 'Pesci' : 'Ancora nessun pesce'}</h2></div>
-  ${c.map(x => `<div class="riga cattura">${fotoDi(x).length ? `<button class="mini" data-az="vediFoto" data-f="${esc(JSON.stringify(fotoDi(x)))}" data-t="${esc(x.specie)}">${immagine(fotoDi(x)[0], 'Foto: ' + x.specie)}${fotoDi(x).length > 1 ? `<span>${fotoDi(x).length}</span>` : ''}</button>` : ''}<button class="apre" ${x.attesa ? 'disabled' : `data-az="modCattura" data-r="${x.riga}"`}><span class="t"><b>${esc(x.specie)}</b>${x.slamato ? ' slamato' : ''}<br><span class="sotto">${esc([x.ora, x.tecnica, (x.esche || []).join(' e '), x.peso ? num(x.peso, 2) + ' kg' : '', x.lunghezza ? num(x.lunghezza) + ' cm' : '', x.attesa ? 'da inviare' : ''].filter(Boolean).join(', '))}</span></span><span class="n ${x.slamato ? 'perso' : ''}">${x.quanti || 1}</span></button></div>`).join('')}
-  <div class="azioni"><button class="btn" data-az="nuovaCattura" data-id="${esc(u.id)}">Aggiungi pesce</button>${u.attesa ? '' : '<button class="btn sec" data-az="modUscita">Modifica uscita</button>'}</div>
+  ${c.map(x => `<div class="riga cattura">${fotoDi(x).length ? `<button class="mini" data-az="vediFoto" data-f="${esc(JSON.stringify(fotoDi(x)))}" data-t="${esc(x.specie)}">${immagine(fotoDi(x)[0], 'Foto: ' + x.specie)}${fotoDi(x).length > 1 ? `<span>${fotoDi(x).length}</span>` : ''}</button>` : ''}<button class="apre" ${x.attesa ? 'disabled' : `data-az="modCattura" data-r="${x.riga}"`}><span class="t"><b>${esc(x.specie)}</b>${x.slamato ? ' slamato' : ''}<br><span class="sotto">${esc([x.ora || (faseDiPesce(x, u) || {}).fase, x.tecnica, (x.esche || []).join(' e '), x.peso ? num(x.peso, 2) + ' kg' : '', x.lunghezza ? num(x.lunghezza) + ' cm' : '', x.attesa ? 'da inviare' : ''].filter(Boolean).join(', '))}</span></span><span class="n ${x.slamato ? 'perso' : ''}">${x.quanti || 1}</span></button></div>`).join('')}
+  <div class="azioni"><button class="btn" data-az="nuovaCattura" data-id="${esc(u.id)}">Aggiungi pesce</button>${aperta(u) && u.chi === S.chi ? `<button class="btn sec" data-az="finito" data-id="${esc(u.id)}">Ho finito</button>` : ''}${u.attesa ? '' : '<button class="btn sec" data-az="modUscita">Modifica uscita</button>'}</div>
   ${attr.length || u.acqua || u.note ? `<div class="pad"><dl class="condizioni" style="grid-template-columns:1fr">${attr.map(x => `<div><dt>${x[0]}</dt><dd>${esc(x[1].join(', '))}</dd></div>`).join('')}${u.acqua ? `<div><dt>Acqua</dt><dd>${esc(u.acqua)}</dd></div>` : ''}${u.note ? `<div><dt>Note</dt><dd>${esc(u.note)}</dd></div>` : ''}</dl></div>` : ''}`;
 }
 
@@ -441,7 +530,7 @@ function formUscita() {
   <div class="campo"><label for="data">Data</label><input type="date" id="data" value="${esc(u.data)}" required></div>
   <div class="due pad" style="padding-top:18px"><div class="campo" style="padding:0"><label for="dalle">Dalle</label><input type="time" id="dalle" value="${esc(u.dalle)}" required></div>
   <div class="campo" style="padding:0"><label for="alle">Alle</label><input type="time" id="alle" value="${esc(u.alle)}"></div></div>
-  <p class="pad sotto" style="margin-top:6px">La fine puoi metterla quando torni.</p>
+  <p class="pad sotto" style="margin-top:6px">${S.d.conFasi ? 'La fine la segni con «Ho finito» quando smetti.' : 'La fine puoi metterla quando torni.'}</p>
   ${campo('Spot', chips('spot', spot, [u.spot], false, 'spot'))}
   ${campo('Tecniche', chips('tecniche', perUso(l.tecniche, mie.map(x => x.tecniche)), u.tecniche, true, 'tecniche'))}
   ${campo('Canne', chips('canne', perUso(l.canne, mie.map(x => x.canne)), u.canne, true, 'canne'))}
@@ -454,6 +543,16 @@ function formUscita() {
   <div class="campo"><label for="note">Note</label><textarea id="note" rows="3">${esc(u.note)}</textarea></div>
   <div class="azioni"><button class="btn">${m ? 'Salva modifiche' : 'Salva uscita'}</button>${m ? '<button type="button" class="btn via" data-az="delUscita">Elimina uscita</button>' : ''}</div></form>`;
 }
+/** Sotto l'ora: la fase corrispondente, oppure la scelta fra quelle dell'uscita. */
+function mostraQuando() {
+  const q = $('#quando'), ora = $('#ora').value, fs = fasiDi(uscite().find(u => u.id === $('#sel').value));
+  const prima = valori('fase')[0] || q.dataset.scelta;
+  if (!fs.length) q.innerHTML = '';
+  else if (ora) q.innerHTML = `<p class="sotto" style="margin-top:8px">Fase: ${faseAllOra(fs, ora).fase}</p><button type="button" class="link" data-az="senzaOra">Non so l'ora precisa</button>`;
+  else if (fs.length === 1) q.innerHTML = `<p class="sotto" style="margin-top:8px">Fase: ${fs[0].fase}, l'unica di questa uscita</p>`;
+  else q.innerHTML = `<p class="sotto" style="margin:8px 0">Se non ricordi l'ora, scegli la fase.</p>${chips('fase', [...new Set(fs.map(f => f.fase))], fs.some(f => f.fase === prima) ? [prima] : [], false)}`;
+  if (prima) q.dataset.scelta = prima;
+}
 function riquadroFoto() {
   const n = S.foto.length, posto = n < maxFoto();
   return `${n ? `<div class="provini">${S.foto.map((f, i) => `<div>${immagine(f, 'Foto ' + (i + 1))}<button type="button" data-az="togliFoto" data-i="${i}" aria-label="Togli foto ${i + 1}"><span>×</span></button></div>`).join('')}</div>` : ''}
@@ -465,7 +564,7 @@ function formCattura() {
   S.foto = S.mod ? fotoDi(S.mod) : []; S.preparo = false;
   const m = S.mod, l = S.d.liste, u = uscite().find(x => x.id === (m ? m.uscita : S.id));
   const mie = catture(), una = a => a && a.length === 1 ? a[0] : '';
-  const c = m || { specie: '', quanti: 1, tecnica: una(u.tecniche), canna: una(u.canne), esche: u.esche && u.esche.length === 1 ? u.esche : [], ora: u.data === oggi() ? adesso() : '', peso: '', lunghezza: '', rilasciato: '', note: '' };
+  const c = m || { specie: '', quanti: 1, tecnica: una(u.tecniche), canna: una(u.canne), esche: u.esche && u.esche.length === 1 ? u.esche : [], ora: u.data === oggi() || aperta(u) ? adesso() : '', peso: '', lunghezza: '', rilasciato: '', note: '' };
   const prima = (sue, tutte) => [...(sue || []), ...tutte.filter(x => !(sue || []).includes(x))];
   return `${barraForm(m ? 'Modifica pesce' : 'Nuovo pesce')}<form data-form="cattura" data-esito="${c.slamato ? 'slamato' : 'preso'}">
   ${S.d.conSlamati ? `<div class="campo"><div class="esito" role="group" aria-label="Com'è andata"><button type="button" class="chip" data-az="esito" data-e="preso" aria-pressed="${!c.slamato}">Preso</button><button type="button" class="chip" data-az="esito" data-e="slamato" aria-pressed="${!!c.slamato}">Slamato</button></div></div>` : ''}
@@ -475,6 +574,7 @@ function formCattura() {
   <div class="campo"><label>Quanti</label><div class="conta"><button type="button" data-az="meno" aria-label="Uno in meno">−</button><output id="quanti">${c.quanti || 1}</output><button type="button" data-az="piu" aria-label="Uno in più">+</button></div></div>
   ${campo('Tecnica', chips('tecnica', prima(u.tecniche, l.tecniche), [c.tecnica], false))}
   ${campo('Esca', chips('esche', prima(u.esche, l.esche), c.esche, true, 'esche'))}
+  <div class="campo"><label for="ora">Ora</label><input type="time" id="ora" value="${esc(c.ora)}"><div id="quando" data-scelta="${esc(c.fase || '')}"></div></div>
   <div class="solo-preso">
   <div class="due pad" style="padding-top:18px"><div class="campo" style="padding:0"><label for="peso">Peso (kg)</label><input id="peso" inputmode="decimal" value="${esc(c.peso ? num(c.peso, 3) : '')}"></div>
   <div class="campo" style="padding:0"><label for="lunghezza">Lunghezza (cm)</label><input id="lunghezza" inputmode="decimal" value="${esc(c.lunghezza ? num(c.lunghezza) : '')}"></div></div>
@@ -482,8 +582,7 @@ function formCattura() {
   ${S.d.conFoto ? campo('Foto', `<div class="foto" id="foto">${riquadroFoto()}</div><input type="file" id="scatto" accept="image/*" capture="environment" hidden><input type="file" id="file" accept="image/*" ${maxFoto() > 1 ? 'multiple' : ''} hidden>`) : ''}
   ${campo('Rilasciato', chips('rilasciato', ['Sì', 'No'], [c.rilasciato], false))}
   </div>
-  <details ${m ? 'open' : ''}><summary>Ora, canna e note</summary>
-  <div class="campo"><label for="ora">Ora</label><input type="time" id="ora" value="${esc(c.ora)}"></div>
+  <details ${m ? 'open' : ''}><summary>Canna e note</summary>
   ${campo('Canna', chips('canna', prima(u.canne, l.canne), [c.canna], false))}
   <div class="campo"><label for="note">Note</label><textarea id="note" rows="2">${esc(c.note)}</textarea></div></details>
   <div class="azioni"><button class="btn">${m ? 'Salva modifiche' : c.slamato ? 'Salva slamato' : 'Salva cattura'}</button>${m ? '<button type="button" class="btn via" data-az="delCattura">Elimina pesce</button>' : ''}</div></form>`;
@@ -508,11 +607,21 @@ function calcola() {
     return [...r.values()].map(x => ({ nome: x.nome, uscite: x.g.size, catture: somma(x.c), slamati: persi(x.c), resa: punti(x.c) / x.g.size, peso: max(x.c, 'peso') }))
       .sort((a, b) => b.resa - a.resa || b.uscite - a.uscite);
   }
+  // per fase: ore di pesca di ogni pescatore, e pesci all'ora
+  function perOra(k) {
+    const r = new Map(), v = n => { if (!r.has(n)) r.set(n, { nome: n, ore: 0, volte: 0, c: [] }); return r.get(n); };
+    us.forEach(u => fasiDi(u).forEach(x => { if (x[k]) { const y = v(x[k]); y.ore += (x.a - x.da) / 60; y.volte++; } }));
+    cs.forEach(c => { const x = faseDiPesce(c, per.get(c.uscita)); if (x && x[k]) v(x[k]).c.push(c); });
+    return [...r.values()].map(x => ({ nome: x.nome, ore: x.ore, uscite: x.volte, catture: somma(x.c), slamati: persi(x.c), resa: punti(x.c) / x.ore, peso: max(x.c, 'peso') }))
+      .sort((a, b) => b.resa - a.resa || b.ore - a.ore);
+  }
   const cond = k => classe(u => g.get(u.gruppo) === u ? [u[k]] : [], c => [g.get(gc(c))[k]]);
   const specie = {}; cs.forEach(c => { const s = specie[c.specie] = specie[c.specie] || { nome: c.specie, catture: 0, slamati: 0, peso: 0 }; s[c.slamato ? 'slamati' : 'catture'] += q(c); s.peso = Math.max(s.peso, c.peso || 0); });
   return { tot, peso: max(cs, 'peso'), lung: max(cs, 'lunghezza'), specie: Object.values(specie).sort((a, b) => b.catture - a.catture || b.slamati - a.slamati),
     tecnica: classe(u => u.tecniche, c => [c.tecnica]), canna: classe(u => u.canne, c => [c.canna]), esca: classe(u => u.esche, c => c.esche || []), chi: classe(u => [u.chi], c => [per.get(c.uscita).chi]),
-    spot: classe(u => [u.spot], c => [per.get(c.uscita).spot]), luna: cond('luna'), marea: cond('marea'), vento: cond('ventoDa'), pressione: cond('tendenza') };
+    spot: classe(u => [u.spot], c => [per.get(c.uscita).spot]), luna: cond('luna'),
+    ...(S.d.conFasi ? { fasi: perOra('fase'), marea: perOra('marea'), vento: perOra('ventoDa'), pressione: perOra('tendenza'), senzaFase: cs.filter(c => !faseDiPesce(c, per.get(c.uscita))).reduce((n, c) => n + q(c), 0) }
+      : { fasi: [], senzaFase: 0, marea: cond('marea'), vento: cond('ventoDa'), pressione: cond('tendenza') }) };
 }
 /** ", 3 slamati (60%)": quota sui pesci che hanno abboccato. */
 const quota = x => x.slamati ? `, ${conta(x.slamati, 'slamato', 'slamati')} (${Math.round(x.slamati / (x.slamati + x.catture) * 100)}%)` : '';
@@ -522,7 +631,7 @@ function stat() {
   const classe = (titolo, righe, it) => {
     if (!righe.length) return '';
     const m = Math.max(...righe.map(x => x.resa), .01);
-    return `<section class="classe"><h2>${titolo}</h2><ol>${righe.slice(0, 8).map(x => `<li class="${x.uscite < 3 ? 'poche' : ''}"><div class="v"><span class="${it ? 'acqua-nome' : ''}">${esc(x.nome)}</span><span>${num(x.resa)}</span></div><div class="stanga"><i style="width:${x.resa / m * 100}%"></i></div><div class="sotto">${conta(x.catture, 'preso', 'presi')}${quota(x)} in ${conta(x.uscite, 'uscita', 'uscite')}${x.peso ? `, il più grosso ${num(x.peso, 2)} kg` : ''}</div></li>`).join('')}</ol></section>`;
+    return `<section class="classe"><h2>${titolo}</h2><ol>${righe.slice(0, 8).map(x => `<li class="${x.uscite < 3 ? 'poche' : ''}"><div class="v"><span class="${it ? 'acqua-nome' : ''}">${esc(x.nome)}</span><span>${num(x.resa, x.ore ? 2 : 1)}</span></div><div class="stanga"><i style="width:${x.resa / m * 100}%"></i></div><div class="sotto">${conta(x.catture, 'preso', 'presi')}${quota(x)} in ${x.ore ? num(x.ore) + (x.ore === 1 ? ' ora' : ' ore') : conta(x.uscite, 'uscita', 'uscite')}${x.peso ? `, il più grosso ${num(x.peso, 2)} kg` : ''}</div></li>`).join('')}</ol></section>`;
   };
   return `<div class="pad" style="padding-top:22px"><h1>Statistiche</h1></div>
   <div class="filtri"><label>Pescatore<select data-filtro="chi">${opz(S.d.liste.pescatori, chi, 'Tutti')}</select></label><label>Spot<select data-filtro="tipo">${opz(['Mare', 'Foce', 'Lago', 'Fiume'], f.tipo, 'Tutti')}</select></label><label>Specie<select data-filtro="specie">${opz(S.d.liste.specie, f.specie, 'Tutte')}</select></label></div>
@@ -530,9 +639,10 @@ function stat() {
   <div class="numeri"><div><b>${t.uscite}</b><span>${t.uscite === 1 ? 'uscita' : 'uscite'}</span></div><div><b>${t.catture}</b><span>${t.catture === 1 ? 'preso' : 'presi'}</span></div><div><b>${num(t.catture / t.uscite)}</b><span>presi a uscita</span></div>
   <div><b>${t.uscite - t.con}</b><span>${f.specie ? 'senza ' + esc(f.specie.toLowerCase()) : 'a vuoto'}</span></div>${t.slamati ? `<div><b>${t.catture + t.slamati}</b><span>abboccate</span></div><div><b>${Math.round(t.slamati / (t.catture + t.slamati) * 100)}%</b><span>slamati (${t.slamati})</span></div>` : ''}${r.peso ? `<div><b>${num(r.peso, 2)}</b><span>kg il più pesante</span></div>` : ''}${r.lung ? `<div><b>${num(r.lung)}</b><span>cm il più lungo</span></div>` : ''}</div>
   ${t.slamati ? `<div class="chips pad" style="padding-top:20px" role="group" aria-label="Ordina le classifiche per"><button class="chip" data-az="ordine" data-o="" aria-pressed="${f.ordine !== 'abboccate'}">Presi</button><button class="chip" data-az="ordine" data-o="abboccate" aria-pressed="${f.ordine === 'abboccate'}">Abboccate</button></div>` : ''}
-  <p class="pad sotto" style="padding-top:14px">Le classifiche mostrano ${t.slamati && f.ordine === 'abboccate' ? 'le abboccate (presi e slamati)' : 'i pesci presi'} a uscita. Le barre chiare hanno meno di 3 uscite: prendile con cautela.</p>
+  <p class="pad sotto" style="padding-top:14px">Le classifiche mostrano ${t.slamati && f.ordine === 'abboccate' ? 'le abboccate (presi e slamati)' : 'i pesci presi'} a uscita${S.d.conFasi ? '; fasi, marea, vento e pressione quelli all\'ora' : ''}. Le barre chiare hanno meno di 3 uscite: prendile con cautela.</p>
+  ${classe('Fasi del giorno, all\'ora', r.fasi)}${r.senzaFase ? `<p class="pad sotto" style="padding-top:8px">${conta(r.senzaFase, 'pesce', 'pesci')} senza ora né fase: ${r.senzaFase === 1 ? 'non conta' : 'non contano'} qui. Apri il pesce per aggiungerla.</p>` : ''}
   ${classe('Tecniche', r.tecnica)}${classe('Esche', r.esca)}${classe('Canne', r.canna)}${!f.specie && r.specie.length ? `<section class="classe"><h2>Specie</h2><ol>${r.specie.map(x => `<li><div class="v"><span>${esc(x.nome)}</span><span>${x.catture}</span></div>${x.peso || x.slamati ? `<div class="sotto">${[x.slamati ? conta(x.slamati, 'slamato', 'slamati') : '', x.peso ? `il più grosso ${num(x.peso, 2)} kg` : ''].filter(Boolean).join(', ')}</div>` : ''}</li>`).join('')}</ol></section>` : ''}
-  ${classe('Spot', r.spot, true)}${classe('Luna', r.luna)}${classe('Marea', r.marea)}${classe('Vento da', r.vento)}${classe('Pressione', r.pressione)}${chi ? '' : classe('Pescatori', r.chi)}`}`;
+  ${classe('Spot', r.spot, true)}${classe('Luna', r.luna)}${classe(S.d.conFasi ? 'Marea, all\'ora' : 'Marea', r.marea)}${classe(S.d.conFasi ? 'Vento, all\'ora' : 'Vento da', r.vento)}${classe(S.d.conFasi ? 'Pressione, all\'ora' : 'Pressione', r.pressione)}${chi ? '' : classe('Pescatori', r.chi)}`}`;
 }
 
 /* ---------- finestre ---------- */
@@ -593,6 +703,7 @@ const FORM = {
   async cattura(f, b) {
     const v = id => f.querySelector('#' + id).value, m = S.mod;
     const d = { uscita: v('sel'), specie: valori('specie')[0] || '', quanti: Number($('#quanti').textContent), tecnica: valori('tecnica')[0] || '', canna: valori('canna')[0] || '', esche: valori('esche'), peso: v('peso'), lunghezza: v('lunghezza'), ora: v('ora'), rilasciato: valori('rilasciato')[0] || '', note: v('note') };
+    if (S.d.conFasi) d.fase = d.ora ? '' : valori('fase')[0] || '';
     if (S.d.conSlamati) d.slamato = f.dataset.esito === 'slamato';
     if (!d.specie) return toast('Scegli la specie', true);
     if (d.slamato) d.peso = d.lunghezza = d.rilasciato = '';
@@ -634,7 +745,7 @@ const AZ = {
   altre: () => { S.mostra = (S.mostra || 30) + 30; const y = scrollY; disegna(); scrollTo(0, y); },
   cambiaChi: () => scegliChi(),
   sonoIo: b => { S.chi = b.dataset.n; memoria.scrivi('chi', S.chi); $('#dlg').close(); disegna(); },
-  apriUscita: b => apri('uscita', { id: b.dataset.id }),
+  apriUscita: b => apri('uscita', { id: b.dataset.id, fase: null }),
   nuovaUscita: () => { if (!S.chi) return scegliChi(); apri('formUscita', { mod: null, torna: S.vista }); },
   modUscita: () => apri('formUscita', { mod: uscite().find(u => u.id === S.id), torna: 'uscita' }),
   nuovaCattura: b => {
@@ -664,6 +775,13 @@ const AZ = {
     if (!S.mod) f.querySelector('.azioni .btn').textContent = perso ? 'Salva slamato' : 'Salva cattura';
   },
   ordine: b => { S.f.ordine = b.dataset.o; const y = scrollY; disegna(); scrollTo(0, y); },
+  fase: b => { S.fase = Number(b.dataset.n); const y = scrollY, x = $('.fasi').scrollLeft; disegna(); scrollTo(0, y); $('.fasi').scrollLeft = x; },
+  senzaOra: () => { $('#ora').value = ''; mostraQuando(); },
+  finito: b => {
+    const id = b.dataset.id, alle = adesso(), u = uscite().find(x => x.id === id);
+    if (alle === u.dalle) return toast('È appena iniziata: riprova tra un minuto', true);
+    crea(b, 'fineUscita', { id, alle }, `Uscita chiusa alle ${alle}`, () => disegna());
+  },
   gradi: b => {
     const t = $('#termo'), i = $('#temp');
     // il primo tocco conferma il valore proposto, i successivi lo spostano
@@ -710,6 +828,8 @@ const AZ = {
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-az]'); if (b && !b.disabled) AZ[b.dataset.az](b); });
 document.addEventListener('input', e => { if (e.target.id === 'termo') { $('#temp').value = e.target.value; mostraTemp(); } });
+document.addEventListener('input', e => { if (e.target.id === 'ora' && $('#quando')) mostraQuando(); });
+document.addEventListener('change', e => { if (['ora', 'sel'].includes(e.target.id) && $('#quando')) mostraQuando(); });
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; FORM[f.dataset.form](f, f.querySelector('.btn:not([type=button])')); });
 document.addEventListener('change', async e => {
   if (!['file', 'scatto'].includes(e.target.id) || !e.target.files.length) return;
